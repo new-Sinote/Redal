@@ -229,12 +229,17 @@ unsafe fn emit_sample(
     Ok(written)
 }
 
-/// Annex-B walk: true when the access unit contains an IDR slice (NAL type 5).
-pub(crate) fn has_idr(annexb: &[u8]) -> bool {
+/// Annex-B walk: true when the access unit contains an SPS (NAL type 7).
+pub(crate) fn has_sps(annexb: &[u8]) -> bool {
+    has_nal_type(annexb, 7)
+}
+
+/// Annex-B walk: true when the access unit contains a NAL of `nal_type`.
+fn has_nal_type(annexb: &[u8], nal_type: u8) -> bool {
     let mut i = 0;
     while i + 3 < annexb.len() {
         if annexb[i] == 0 && annexb[i + 1] == 0 && annexb[i + 2] == 1 {
-            if annexb[i + 3] & 0x1F == 5 {
+            if annexb[i + 3] & 0x1F == nal_type {
                 return true;
             }
             i += 4;
@@ -243,6 +248,11 @@ pub(crate) fn has_idr(annexb: &[u8]) -> bool {
         }
     }
     false
+}
+
+/// Annex-B walk: true when the access unit contains an IDR slice (NAL type 5).
+pub(crate) fn has_idr(annexb: &[u8]) -> bool {
+    has_nal_type(annexb, 5)
 }
 
 /// Synthetic frame: a moving vertical bar over a gradient. Neutral chroma keeps this
@@ -334,6 +344,8 @@ mod tests {
         assert!(!has_idr(&[0, 0, 0, 1, 0x41, 0x9a])); // non-IDR slice
         assert!(!has_idr(&[0, 0, 0, 1, 0x67, 0x4d])); // SPS only
         assert!(!has_idr(&[]));
+        assert!(has_sps(&[0, 0, 0, 1, 0x67, 0x4d, 0, 0, 1, 0x68, 0xee])); // SPS + PPS
+        assert!(!has_sps(&[0, 0, 0, 1, 0x65, 0x88])); // IDR only
     }
 
     #[test]

@@ -11,6 +11,9 @@ use std::mem::ManuallyDrop;
 
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Variant::{
+    VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4,
+};
 use windows::core::{IUnknown, Interface};
 
 use crate::gpu::GpuContext;
@@ -37,7 +40,7 @@ pub struct Settings {
 }
 
 /// Which codec the hardware encoder should produce. The fragment identifies the MFT.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Codec {
     H264,
     Hevc,
@@ -61,6 +64,36 @@ impl Codec {
             Codec::Hevc => MFVideoFormat_HEVC,
             Codec::Av1 => MFVideoFormat_AV1,
         }
+    }
+}
+
+/// What the encoder actually accepted, read back from the MFT after we applied our policy:
+/// low-latency on, CBR rate control, zero B-pictures, explicit H.264 Main profile. `None`
+/// means the property was unsupported or the read-back failed — never silently "assumed on".
+/// SPS/PPS repetition is enforced in [`emit_sample`] from the sequence header, whose length
+/// is recorded here (0 = the MFT exposed none).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Compliance {
+    pub low_latency: Option<bool>,
+    /// Read-back `eAVEncCommonRateControlMode` value (0 = CBR).
+    pub rate_control_mode: Option<u32>,
+    /// Read-back default B-picture count (0 = no B-frames).
+    pub b_pictures: Option<u32>,
+    /// Read-back `MF_MT_MPEG2_PROFILE` from the set output type (77 = H.264 Main).
+    pub profile: Option<u32>,
+    pub sequence_header_bytes: usize,
+}
+
+impl Compliance {
+    pub fn summary(&self) -> String {
+        format!(
+            "low_latency={:?} rate_control={:?} (0=CBR) b_pictures={:?} profile={:?} seq_header={}B",
+            self.low_latency,
+            self.rate_control_mode,
+            self.b_pictures,
+            self.profile,
+            self.sequence_header_bytes
+        )
     }
 }
 
@@ -91,6 +124,11 @@ pub struct GpuEncoder {
     pub gpu_input: bool,
     /// Set once a sample's DXGI buffer was proved to wrap the texture we passed in.
     pub input_is_our_texture: bool,
+    /// Read-back of the encoder policy applied in `new` (see [`Compliance`]).
+    pub compliance: Compliance,
+    /// SPS/PPS sequence header from the output type, repeated before any IDR that lacks
+    /// one (see [`emit_sample`]). Empty for non-H.264 codecs or when the MFT exposes none.
+    sequence_header: Vec<u8>,
 }
 
 impl GpuEncoder {
@@ -102,11 +140,7 @@ impl GpuEncoder {
     ) -> Result<Self> {
         unsafe {
             let Settings {
-                width,
-                height,
-                fps,
-                bitrate,
-                gop_frames,
+                width, height, fps, ..
             } = *settings;
             let (transform, name) = mf::pick_encoder(codec.friendly())?;
             let duration_100ns = 10_000_000 / fps as i64;
@@ -124,16 +158,17 @@ impl GpuEncoder {
 
             let (manager, token) = create_device_manager(gpu)?;
 
-            let output_type = build_output_type(
-                &transform,
-                width,
-                height,
-                fps,
-                bitrate,
-                gop_frames,
-                &codec.subtype(),
-            )?;
+            // Encoder policy (low-latency, CBR, no B-frames) is set before the output type is
+            // pinned — several MFTs only honour codec properties set at that point — and read
+            // back after, so the report reflects what survived SetOutputType.
+            // (Profile truth is the encoded bitstream, checked with ffprobe in the gate run.)
+            set_codecapi(&transform);
+            let output_type = build_output_type(&transform, settings, codec)?;
             transform.SetOutputType(0, &output_type, 0)?;
+            let sequence_header = read_sequence_header(&output_type);
+            let mut compliance = read_codecapi(&transform);
+            compliance.profile = output_type.GetUINT32(&MF_MT_MPEG2_PROFILE).ok();
+            compliance.sequence_header_bytes = sequence_header.len();
 
             // Documented order for a Direct3D-aware MFT: attach the device manager, then
             // enumerate the *now changed* type list and configure from it. A hand-built media
@@ -167,6 +202,8 @@ impl GpuEncoder {
                 d3d11_aware,
                 gpu_input,
                 input_is_our_texture: false,
+                compliance,
+                sequence_header,
             })
         }
     }
@@ -294,7 +331,7 @@ impl GpuEncoder {
         let Some(sample) = ManuallyDrop::take(&mut buffers[0].pSample) else {
             return Ok((0, 0));
         };
-        let copy_100ns = emit_sample(&sample, sink)?;
+        let copy_100ns = emit_sample(&sample, &self.sequence_header, sink)?;
         Ok((1, copy_100ns))
     }
 
@@ -326,7 +363,12 @@ impl GpuEncoder {
         chosen.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, mf::pack(1, 1))?;
         chosen.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
         chosen.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, gop)?;
+        if subtype == MFVideoFormat_H264 {
+            chosen.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
+        }
         self.transform.SetOutputType(0, &chosen, 0)?;
+        self.sequence_header = read_sequence_header(&chosen);
+        self.compliance.sequence_header_bytes = self.sequence_header.len();
         self.output_type = chosen;
         Ok(())
     }
@@ -346,17 +388,21 @@ unsafe fn create_device_manager(gpu: &GpuContext) -> Result<(IMFDXGIDeviceManage
 
 unsafe fn build_output_type(
     transform: &IMFTransform,
-    width: u32,
-    height: u32,
-    fps: u32,
-    bitrate: u32,
-    gop_frames: u32,
-    subtype: &windows::core::GUID,
+    settings: &Settings,
+    codec: Codec,
 ) -> Result<IMFMediaType> {
+    let Settings {
+        width,
+        height,
+        fps,
+        bitrate,
+        gop_frames,
+    } = *settings;
+    let subtype = codec.subtype();
     let mut candidate = None;
     let mut index = 0u32;
     while let Ok(offered) = transform.GetOutputAvailableType(0, index) {
-        if offered.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default() == *subtype {
+        if offered.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default() == subtype {
             candidate = Some(offered);
             break;
         }
@@ -367,6 +413,11 @@ unsafe fn build_output_type(
     output_type.SetUINT64(&MF_MT_FRAME_RATE, mf::pack(fps, 1))?;
     output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, mf::pack(1, 1))?;
     output_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+    // Explicit profile instead of the MFT default (Microsoft recommends Main and not setting
+    // a level — the encoder derives the level). Read back into `Compliance` after SetOutputType.
+    if codec == Codec::H264 {
+        output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
+    }
     output_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
     // Bounds the GOP in time. With the fixed-cadence policy the frame count advances even when
     // the screen is static, so the worst-case clip lead-in stays at this value.
@@ -410,7 +461,16 @@ unsafe fn take_input_type(
 
 /// Copy the encoded access unit out of the sample. This is the only place bits leave the GPU.
 /// Returns the copy cost in 100 ns units, so the pump can report it separately.
-unsafe fn emit_sample(sample: &IMFSample, sink: &mut dyn FnMut(EncodedPacket)) -> Result<i64> {
+///
+/// SPS/PPS repetition: an IDR access unit that carries no SPS gets the sequence header
+/// prepended here, so every keyframe packet in the ring is independently decodable even
+/// if a future MFT stops repeating it. When the MFT already repeats it (the current
+/// behaviour), nothing is prepended and nothing is duplicated.
+unsafe fn emit_sample(
+    sample: &IMFSample,
+    sequence_header: &[u8],
+    sink: &mut dyn FnMut(EncodedPacket),
+) -> Result<i64> {
     let buffer = sample.ConvertToContiguousBuffer()?;
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut length: u32 = 0;
@@ -419,16 +479,126 @@ unsafe fn emit_sample(sample: &IMFSample, sink: &mut dyn FnMut(EncodedPacket)) -
     if !data.is_null() && length > 0 {
         let bytes = std::slice::from_raw_parts(data, length as usize);
         let pts_100ns = sample.GetSampleTime().unwrap_or(0);
+        let keyframe = mf::has_idr(bytes);
         let copy_started = std::time::Instant::now();
-        let owned = bytes.to_vec();
+        let owned = if keyframe && !sequence_header.is_empty() && !mf::has_sps(bytes) {
+            let mut prefixed = sequence_header.to_vec();
+            prefixed.extend_from_slice(bytes);
+            prefixed
+        } else {
+            bytes.to_vec()
+        };
         copy_100ns = (copy_started.elapsed().as_nanos() / 100) as i64;
         sink(EncodedPacket {
             data: owned,
             pts_100ns,
             duration_100ns: sample.GetSampleDuration().unwrap_or(0),
-            keyframe: mf::has_idr(bytes),
+            keyframe,
         });
     }
     buffer.Unlock()?;
     Ok(copy_100ns)
+}
+
+/// The SPS/PPS byte string the MFT attached to the output type, in Annex-B form.
+/// Empty when the MFT exposes none (the encoder still repeats SPS/PPS inline, as
+/// verified by the probe run; see the Step 3.5 gate report).
+unsafe fn read_sequence_header(output_type: &IMFMediaType) -> Vec<u8> {
+    let mut buffer = vec![0u8; 4096];
+    let mut written = 0u32;
+    if output_type
+        .GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buffer, Some(&mut written))
+        .is_err()
+        || written == 0
+    {
+        return Vec::new();
+    }
+    buffer.truncate(written as usize);
+    // Only an Annex-B header can be prepended to an Annex-B packet; anything else is ignored
+    // rather than corrupting the stream.
+    let annexb = buffer.starts_with(&[0, 0, 1]) || buffer.starts_with(&[0, 0, 0, 1]);
+    if annexb { buffer } else { Vec::new() }
+}
+
+fn variant_ui4(value: u32) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt: VT_UI4,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { ulVal: value },
+            }),
+        },
+    }
+}
+
+/// The scalar inside a read-back variant, if it is one of the two shapes we set.
+unsafe fn variant_value(variant: &VARIANT) -> Option<u32> {
+    let inner = &variant.Anonymous.Anonymous;
+    match inner.vt {
+        VT_UI4 => Some(inner.Anonymous.ulVal),
+        VT_BOOL => Some(if inner.Anonymous.boolVal.0 != 0 { 1 } else { 0 }),
+        _ => None,
+    }
+}
+
+/// Set the encoder policy through `ICodecAPI`, before the output type is pinned.
+///
+/// Policy: low-latency mode on (`CODECAPI_AVLowLatencyMode`), CBR rate control
+/// (`CODECAPI_AVEncCommonRateControlMode` = 0), zero default B-pictures
+/// (`CODECAPI_AVEncMPVDefaultBPictureCount` = 0, so pts == dts and the ring/muxer never
+/// reorder). Set failures are not fatal here: [`read_codecapi`] reports what the MFT
+/// actually holds, and the gate run's ffprobe pict-types are the ground truth.
+unsafe fn set_codecapi(transform: &IMFTransform) {
+    let Ok(codecapi) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    if codecapi.IsSupported(&CODECAPI_AVLowLatencyMode).is_ok() {
+        // VT_UI4, not VT_BOOL: Microsoft documents VT_BOOL for encoders, but a VT_BOOL set
+        // read back false on the NVIDIA MFT while UI4 is the shape its decoder uses.
+        // The probe run's compliance line is the evidence for which shape sticks.
+        let value = variant_ui4(1);
+        let _ = codecapi.SetValue(&CODECAPI_AVLowLatencyMode, &value);
+    }
+    if codecapi
+        .IsSupported(&CODECAPI_AVEncCommonRateControlMode)
+        .is_ok()
+    {
+        let value = variant_ui4(eAVEncCommonRateControlMode_CBR.0 as u32);
+        let _ = codecapi.SetValue(&CODECAPI_AVEncCommonRateControlMode, &value);
+    }
+    if codecapi
+        .IsSupported(&CODECAPI_AVEncMPVDefaultBPictureCount)
+        .is_ok()
+    {
+        let value = variant_ui4(0);
+        let _ = codecapi.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &value);
+    }
+}
+
+/// Read the policy properties back. Unsupported properties stay `None`.
+unsafe fn read_codecapi(transform: &IMFTransform) -> Compliance {
+    let mut compliance = Compliance::default();
+    let Ok(codecapi) = transform.cast::<ICodecAPI>() else {
+        return compliance;
+    };
+    compliance.low_latency = codecapi
+        .GetValue(&CODECAPI_AVLowLatencyMode)
+        .ok()
+        .as_ref()
+        .and_then(|variant| variant_value(variant))
+        .map(|stored| stored != 0);
+    compliance.rate_control_mode = codecapi
+        .GetValue(&CODECAPI_AVEncCommonRateControlMode)
+        .ok()
+        .as_ref()
+        .and_then(|variant| variant_value(variant));
+    compliance.b_pictures = codecapi
+        .GetValue(&CODECAPI_AVEncMPVDefaultBPictureCount)
+        .ok()
+        .as_ref()
+        .and_then(|variant| variant_value(variant));
+    compliance
 }

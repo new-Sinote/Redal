@@ -254,17 +254,16 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
             .map_err(|_| "ring lock poisoned")?
             .snapshot();
         println!(
-            "ring final: {} packets  {:.2} s  {} MB",
+            "ring final: {} packets  {:.2} s  {} MB  generation {}",
             snapshot.packets.len(),
             snapshot.duration_100ns() as f64 / 10_000_000.0,
-            snapshot
-                .packets
-                .iter()
-                .map(|packet| packet.data.len())
-                .sum::<usize>()
-                / (1024 * 1024)
+            snapshot.bytes / (1024 * 1024),
+            snapshot.generation
         );
-        let clip = save::write_clip(snapshot, &state.config, &out)?;
+        let lease_id = snapshot.lease_id;
+        let clip_result = save::write_clip(snapshot, &state.config, &out);
+        release_lease(state, lease_id);
+        let clip = clip_result?;
         println!(
             "clip      : {}  {} packets  {:.3} s  {} bytes  keyframe-first={}",
             clip.path.display(),
@@ -423,10 +422,21 @@ fn save_now(state: &'static Shared) -> Result<SavedClip> {
         .lock()
         .map_err(|_| "ring lock poisoned")?
         .snapshot();
+    let lease_id = snapshot.lease_id;
     if snapshot.packets.is_empty() {
+        release_lease(state, lease_id);
         return Err("the buffer is empty; give it a few seconds after startup".into());
     }
-    save::save(snapshot, &state.config)
+    let result = save::save(snapshot, &state.config);
+    release_lease(state, lease_id);
+    result
+}
+
+/// Hand a finished save's lease back to the ring, on every exit path of the save.
+fn release_lease(state: &Shared, lease_id: u64) {
+    if let Ok(mut ring) = state.ring.lock() {
+        ring.release_lease(lease_id);
+    }
 }
 
 /// Tell a waiting `probe save` how the attempt ended: success and failure are different events,
@@ -857,6 +867,7 @@ fn record(
         source.label, source.width, source.height
     );
     println!("encoder   : {}", encoder.name);
+    println!("compliance: {}", encoder.compliance.summary());
     println!(
         "d3d11 mft : aware+manager={}  input accepted={}",
         encoder.d3d11_aware, encoder.gpu_input
@@ -977,13 +988,16 @@ fn record(
                 let summary = state.ring.lock().ok().map(|ring| ring.stats());
                 if let Some(summary) = summary {
                     println!(
-                        "[{}s] ring {:.1} MB  {} packets  {} GOPs  {:.1} s chain  dropped {} GOPs",
+                        "[{}s] ring {:.1} MB  {} packets  {} GOPs  {:.1} s chain  dropped {} GOPs  gen {}  leased {:.1} MB ({} active)",
                         started.elapsed().as_secs(),
                         summary.bytes as f64 / 1_000_000.0,
                         summary.packets,
                         summary.gops,
                         summary.duration_100ns as f64 / 10_000_000.0,
-                        summary.dropped_gops
+                        summary.dropped_gops,
+                        summary.generation,
+                        summary.leased_bytes as f64 / 1_000_000.0,
+                        summary.active_leases
                     );
                 }
             }

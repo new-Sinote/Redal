@@ -11,6 +11,8 @@ muxide = { version = "0.5", default-features = false }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_Media_MediaFoundation",
     "Win32_Graphics_Direct3D",
