@@ -5,9 +5,10 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0 and 1 are complete and the
-Step 1 gate report is written; Step 2 (capture → GPU convert → hardware encode → MP4 spike)
-awaits explicit user approval.
+Build the Redal Windows media clipper in gated steps. Steps 0 and 1 are complete. Step 2 is
+**blocked at its first gate**: the NVIDIA Media Foundation encoder MFT refuses every D3D11 input
+surface on this machine, so zero-copy through Media Foundation is unavailable. Evidence and options:
+`docs/ai/STEP-2-GATE-REPORT.md`. Awaiting a decision on the encoder provider before continuing.
 
 ## Active constraints
 
@@ -53,10 +54,23 @@ awaits explicit user approval.
 
 ## Current implementation state
 
-Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with four commands:
+Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with six commands:
 `encoders` (MF hardware MFT enumeration), `encode` (async hardware H.264 of synthetic NV12),
-`mux` (muxide MP4), `capture` (WGC window or `--monitor`). Evidence:
-`docs/ai/STEP-1-GATE-REPORT.md`. No recording service or UI yet.
+`mux` (muxide MP4), `capture` (WGC window or `--monitor`), `zero-copy` (capture → GPU NV12 →
+MFT), `d3d-input` (which D3D11 surface the MFT accepts).
+
+Step 2 built `gpu.rs` (shared D3D11 device, video-processor BGRA→NV12 with 4 rotating outputs) and
+`encoder.rs` (`GpuEncoder`: DXGI device manager, offered-type input, DXGI surface buffers, async
+pump). Both are **Verified working up to `ProcessInput`**. `capture.rs` now takes a caller-owned
+device, so capture and encode share one device.
+
+**Gate result (Verified):** `ProcessInput` returns `0xC00D6D76` (`MF_E_UNSUPPORTED_D3D_TYPE`) for
+every D3D11 surface tried — video-processor NV12, raw `D3D11_BIND_DECODER` NV12, and the WGC pool's
+own BGRA with `ARGB32` — and for all three hardware MFTs (H.264, HEVC, AV1). The MFT reports
+`MF_SA_D3D11_AWARE = TRUE` and accepts both `MFT_MESSAGE_SET_D3D_MANAGER` and `SetInputType`.
+The Step 1 system-memory path is unchanged (180 frames → 180 packets, 52,898 B).
+
+No recording service or UI yet. No MP4 recording path yet (blocked by the gate).
 
 ## Files changed
 
@@ -64,6 +78,8 @@ Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with four comma
 - `.opencode/agents/{researcher,windows-media,rust-systems,performance,reviewer}.md`
 - `.opencode/commands/{begin-task,resume-task}.md`
 - `docs/ai/{skill-activation-map,mcp-activation-map,skills-and-plugins,PROJECT-STATE,pre-development-audit}.md`
+- `docs/ai/{STEP-1-GATE-REPORT,STEP-2-GATE-REPORT,SUPERPROMPT}.md`
+- `crates/probe/src/{main,capture,gpu,encoder,mf}.rs`, `crates/probe/Cargo.toml`
 - `.opencode/plugins/skill-preflight.js`
 - `.opencode/skills/**` (6 corrections), `.agents/skills/**` (7 corrections)
 - `~/.config/opencode/opencode.json` (Roblox/Blender skills root removed)
@@ -100,6 +116,8 @@ Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with four comma
 | Probe A2 | 180 frames → 180 Annex-B packets; ffprobe `h264/Main/4.2/1920x1080/180`; decode exit 0 |
 | Probe B | WGC window 1219×832 and monitor 2560×1440 as `ID3D11Texture2D`; 54.1 fps monitor mean gap 18.5 ms; static window = 1 frame (content-driven) |
 | Probe C | muxide MP4 `60/1 fps`, `duration=3.000000`, 180 read frames, keyframes 0/1/2 s, decode exit 0 |
+| Step 2 / `d3d-input` | MFT `MF_SA_D3D11_AWARE=TRUE`, manager + `SetInputType` accepted, **`ProcessInput` = `0xC00D6D76` for every D3D11 surface and all three MFTs** |
+| Step 2 / regression | system-memory `encode` unchanged: 180 frames → 180 packets, 52,898 B |
 
 Encoder throughput was not measured: the synthetic frame generator dominates the 6 s run.
 
@@ -107,15 +125,30 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Errors and debugging history
 
+- **Step 2 gate:** NVIDIA MF encoder MFTs return `MF_E_UNSUPPORTED_D3D_TYPE` (`0xC00D6D76`) from
+  `ProcessInput` on every D3D11 texture. Ruled out by measurement: surface bind flags (7 combos),
+  misc flags (shared / keyed-mutex), offered vs hand-built media type, device-manager message order,
+  `ResetDevice` argument (`ID3D11Device` vs `IDXGIDevice`), buffer current length, codec
+  (H.264/HEVC/AV1), input format (NV12 / ARGB32). NV12 + `RENDER_TARGET|DECODER` cannot even be
+  created (`E_INVALIDARG`). Details: `docs/ai/STEP-2-GATE-REPORT.md`.
+- `#[allow(unsafe_op_in_unsafe_fn)]` module-wide in `capture.rs`, `gpu.rs`, `encoder.rs`: those files
+  are entirely Win32/COM boundary code. Stated rationale, not a suppression of logic errors.
+- `cargo` is not on this shell's `PATH`; prefix with `$env:USERPROFILE\.cargo\bin`.
+- PowerShell 5.1 has no `utf8NoBOM` encoding name; use `New-Object Text.UTF8Encoding($false)`.
 - HEVC MFT GUID was wrong (`H564`); fixed to `HEVC`; hardware encoder count 2 -> 3.
 - OpenCode issue 62787: `subagent` model param must not be set; no model routing.
 - OpenCode issues 16148/58481: subagent hangs and parallel tool-call stalls; one subagent per turn.
 
 ## Unresolved questions
 
-- Does the hardware MFT accept D3D11 textures via `MFT_MESSAGE_SET_D3D_MANAGER` with no CPU
-  copy? Probes A2 and B did not join capture and encode. This is Step 2's gate.
-- 60 fps capture cap measured 54.1 fps (DWM interval quantization suspected).
+- **Encoder provider:** the MF MFT cannot read D3D11 surfaces here. Options: (A) native NVENC SDK,
+  (B) D3D9/DXVA2 device manager for the MF MFT, (C) CPU readback (forbidden), (D) software encode
+  (rejected). Recommendation A. Needs explicit approval — it changes the §9 architecture.
+- Default codec: H.264 or AV1 (this GPU encodes H.264/HEVC/AV1).
+- Whether the MF MFT stays behind the encoder trait as a fallback for other machines.
+- 60 fps capture cap measured 54.1 fps; hypothesis = quantisation of the 16.67 ms `MinUpdateInterval`
+  to 3 × 6.10 ms on the 164 Hz monitor. Not re-measured against a known animated source.
+- PresentMon is **not installed**, so the §6 no-clipper baseline cannot run.
 - muxide with `default-features = false` resolves ~10 crates (serde, serde_json, thiserror, …);
   acceptable for the spike, revisit at Step 3.
 - Whether the project license stays `MIT OR Apache-2.0` (provisional, README wording).
@@ -125,10 +158,12 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Next actions
 
-1. Await Step 2 approval, then build the capture→GPU convert→encode→MP4 spike with the
-   benchmark harness; the open question is the zero-copy D3D11 encoder attachment.
-2. Run `graphify update .` after the pipeline module lands; confirm symbol coverage.
-3. GitHub MCP is authenticated (GitHub CLI token); refresh the token file after rotation.
+1. Await the encoder-provider decision, implement it behind the existing encoder path, and re-run
+   the same acceptance probe. That is the new Step 2 gate.
+2. Then: 1080p60 → muxide MP4, §6 baselines, PresentMon (needs approval to fetch), pacing
+   re-measurement, static-scene policy test, licences.
+3. Run `graphify update .` after the pipeline module lands; confirm symbol coverage.
+4. GitHub MCP is authenticated (GitHub CLI token); refresh the token file after rotation.
 
 ## Relevant skill IDs
 

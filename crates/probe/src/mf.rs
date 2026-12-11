@@ -32,11 +32,11 @@ pub struct Packet<'a> {
 }
 
 /// Media Foundation packs two 32-bit values into one UINT64 attribute.
-fn pack(high: u32, low: u32) -> u64 {
+pub(crate) fn pack(high: u32, low: u32) -> u64 {
     ((high as u64) << 32) | low as u64
 }
 
-fn unpack(value: u64) -> (u32, u32) {
+pub(crate) fn unpack(value: u64) -> (u32, u32) {
     ((value >> 32) as u32, value as u32)
 }
 
@@ -230,7 +230,7 @@ unsafe fn emit_sample(
 }
 
 /// Annex-B walk: true when the access unit contains an IDR slice (NAL type 5).
-fn has_idr(annexb: &[u8]) -> bool {
+pub(crate) fn has_idr(annexb: &[u8]) -> bool {
     let mut i = 0;
     while i + 3 < annexb.len() {
         if annexb[i] == 0 && annexb[i + 1] == 0 && annexb[i + 2] == 1 {
@@ -278,7 +278,12 @@ unsafe fn make_nv12_sample(width: u32, height: u32, index: u32, fps: u32) -> Res
 }
 
 /// Pick the hardware H.264 MFT by what it actually is, never by assuming a vendor.
-unsafe fn pick_h264_encoder() -> Result<(IMFTransform, String)> {
+pub(crate) unsafe fn pick_h264_encoder() -> Result<(IMFTransform, String)> {
+    pick_encoder("H.264")
+}
+
+/// Pick the hardware encoder whose friendly name contains `fragment`.
+pub(crate) unsafe fn pick_encoder(fragment: &str) -> Result<(IMFTransform, String)> {
     let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
     let mut count: u32 = 0;
     MFTEnumEx(
@@ -305,7 +310,7 @@ unsafe fn pick_h264_encoder() -> Result<(IMFTransform, String)> {
             let friendly = name.to_string().unwrap_or_default();
             CoTaskMemFree(Some(name.0 as *const _));
 
-            if friendly.contains("H.264") {
+            if friendly.contains(fragment) {
                 if let Ok(transform) = activate.ActivateObject::<IMFTransform>() {
                     chosen = Some((transform, friendly));
                     break;

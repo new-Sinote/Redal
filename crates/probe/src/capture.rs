@@ -1,8 +1,8 @@
-//! Probe B: Windows Graphics Capture of the foreground window, GPU textures only.
+//! Windows Graphics Capture, bound to a caller-owned D3D11 device.
 //!
-//! Answers two questions: does WGC hand us GPU textures on this machine, and at what
-//! pacing? The single staging readback at the end is a diagnostic, not a pipeline step —
-//! the recording path never maps a capture texture.
+//! The pool is created on the *same* device that converts and encodes, so a captured frame is
+//! an `ID3D11Texture2D` that never crosses to the CPU. `WgcSource` is the capture endpoint of
+//! the recording pipeline; `capture()` is the Step 1 pacing probe that also uses it.
 #![allow(unsafe_op_in_unsafe_fn)] // every fn here is the Win32/WinRT boundary
 
 use std::error::Error;
@@ -14,10 +14,9 @@ use windows::Graphics::Capture::{
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
-use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -31,7 +30,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
+use crate::gpu::GpuContext;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// WGC is activated on the calling thread, which must be a multi-threaded apartment.
+pub fn with_apartment<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
+    unsafe {
+        // Already-initialized is fine; the error is deliberately ignored.
+        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        let result = body();
+        RoUninitialize();
+        result
+    }
+}
 
 struct WindowSearch<'a> {
     needle: &'a str,
@@ -65,6 +77,118 @@ unsafe extern "system" fn find_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(0)
 }
 
+pub struct WgcSource {
+    pool: Direct3D11CaptureFramePool,
+    session: GraphicsCaptureSession,
+    pub width: i32,
+    pub height: i32,
+    pub label: String,
+}
+
+impl WgcSource {
+    /// `filter`: `--monitor`, a window-title fragment, or `None` for the foreground window.
+    pub fn start(device: &ID3D11Device, filter: Option<&str>) -> Result<Self> {
+        unsafe {
+            if !GraphicsCaptureSession::IsSupported()? {
+                return Err("Windows Graphics Capture is not supported on this system".into());
+            }
+
+            let monitor = filter == Some("--monitor");
+            let hwnd = if monitor {
+                HWND::default()
+            } else {
+                match filter {
+                    Some(needle) => {
+                        let mut search = WindowSearch {
+                            needle,
+                            found: None,
+                        };
+                        // Returning FALSE stops enumeration, which windows-rs reports as an
+                        // error with a zeroed last-error; the found flag is the real result.
+                        let _ =
+                            EnumWindows(Some(find_window), LPARAM(&mut search as *mut _ as isize));
+                        search.found.ok_or_else(|| {
+                            format!("no visible window whose title contains {needle:?}")
+                        })?
+                    }
+                    None => GetForegroundWindow(),
+                }
+            };
+            if !monitor && hwnd.0.is_null() {
+                return Err("no foreground window to capture".into());
+            }
+            let label = if monitor {
+                "primary monitor".to_string()
+            } else {
+                let mut title = [0u16; 512];
+                let len = GetWindowTextW(hwnd, &mut title).max(0) as usize;
+                String::from_utf16_lossy(&title[..len])
+            };
+
+            let winrt_device: IDirect3DDevice =
+                CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
+            let interop: IGraphicsCaptureItemInterop = RoGetActivationFactory(&HSTRING::from(
+                "Windows.Graphics.Capture.GraphicsCaptureItem",
+            ))?;
+            let item: GraphicsCaptureItem = if monitor {
+                let hmonitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+                interop.CreateForMonitor(hmonitor)?
+            } else {
+                interop.CreateForWindow(hwnd)?
+            };
+            let size = item.Size()?;
+
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+                &winrt_device,
+                DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                2,
+                size,
+            )?;
+            let session = pool.CreateCaptureSession(&item)?;
+            session.SetIsCursorCaptureEnabled(false)?;
+            // TimeSpan is 100 ns units: 166_667 ≈ 16.67 ms.
+            let _ = session.SetMinUpdateInterval(TimeSpan { duration: 166_667 });
+            session.StartCapture()?;
+
+            Ok(Self {
+                pool,
+                session,
+                width: size.Width,
+                height: size.Height,
+                label,
+            })
+        }
+    }
+
+    /// Non-blocking. Returns the newest frame's texture and its compositor timestamp.
+    ///
+    /// The texture stays valid after `Close()` while the caller holds this reference, and the
+    /// caller converts it before asking for the next frame, so a recycled pool buffer can never
+    /// be read while it is being rewritten.
+    pub fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>> {
+        unsafe {
+            match self.pool.TryGetNextFrame() {
+                Ok(frame) => {
+                    let timestamp = frame.SystemRelativeTime()?.duration;
+                    let surface = frame.Surface()?;
+                    let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
+                    let texture: ID3D11Texture2D = access.GetInterface()?;
+                    // Every frame is closed exactly once, or pool delivery stalls silently.
+                    frame.Close()?;
+                    Ok(Some((texture, timestamp)))
+                }
+                Err(_) => Ok(None),
+            }
+        }
+    }
+
+    pub fn close(&self) -> Result<()> {
+        self.session.Close()?;
+        self.pool.Close()?;
+        Ok(())
+    }
+}
+
 pub struct CaptureStats {
     pub window: String,
     pub width: i32,
@@ -78,122 +202,33 @@ pub struct CaptureStats {
     pub nonblack_pct: f64,
 }
 
+/// Step 1 pacing probe: capture for a while and report delivery cadence.
 pub fn capture(seconds: f64, filter: Option<&str>) -> Result<CaptureStats> {
-    unsafe {
-        // The capture stack and CreateFreeThreaded want an MTA thread. Already-initialized
-        // is fine, so the error is deliberately ignored.
-        let _ = RoInitialize(RO_INIT_MULTITHREADED);
-        let result = capture_inner(seconds, filter);
-        RoUninitialize();
-        result
-    }
+    with_apartment(|| capture_inner(seconds, filter))
 }
 
-unsafe fn capture_inner(seconds: f64, filter: Option<&str>) -> Result<CaptureStats> {
-    if !GraphicsCaptureSession::IsSupported()? {
-        return Err("Windows Graphics Capture is not supported on this system".into());
-    }
-
-    // `--monitor` captures the primary display; anything else treats the argument as a
-    // window-title fragment, and no argument captures the foreground window.
-    let monitor = filter == Some("--monitor");
-    let hwnd = if monitor {
-        HWND::default()
-    } else {
-        match filter {
-            Some(needle) => {
-                let mut search = WindowSearch {
-                    needle,
-                    found: None,
-                };
-                // Returning FALSE from the callback stops enumeration, which makes the call
-                // report failure; the found flag is the real result.
-                let _ = EnumWindows(Some(find_window), LPARAM(&mut search as *mut _ as isize));
-                search
-                    .found
-                    .ok_or_else(|| format!("no visible window whose title contains {needle:?}"))?
-            }
-            None => GetForegroundWindow(),
-        }
-    };
-    if !monitor && hwnd.0.is_null() {
-        return Err("no foreground window to capture".into());
-    }
-    let window = if monitor {
-        "primary monitor".to_string()
-    } else {
-        let mut title = [0u16; 512];
-        let len = GetWindowTextW(hwnd, &mut title).max(0) as usize;
-        String::from_utf16_lossy(&title[..len])
-    };
-
-    // BGRA_SUPPORT is required for WGC interop; VIDEO_SUPPORT is what the encoder needs later.
-    let mut device = None;
-    let mut context = None;
-    let mut level = D3D_FEATURE_LEVEL_11_0;
-    D3D11CreateDevice(
-        None::<&IDXGIAdapter>,
-        D3D_DRIVER_TYPE_HARDWARE,
-        HMODULE::default(),
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-        Some(&[D3D_FEATURE_LEVEL_11_0]),
-        D3D11_SDK_VERSION,
-        Some(&mut device),
-        Some(&mut level),
-        Some(&mut context),
-    )?;
-    let device = device.ok_or("D3D11CreateDevice produced no device")?;
-    let context = context.ok_or("D3D11CreateDevice produced no context")?;
-
-    let winrt_device: IDirect3DDevice =
-        CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)?.cast()?;
-    let interop: IGraphicsCaptureItemInterop = RoGetActivationFactory(&HSTRING::from(
-        "Windows.Graphics.Capture.GraphicsCaptureItem",
-    ))?;
-    let item: GraphicsCaptureItem = if monitor {
-        let hmonitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        interop.CreateForMonitor(hmonitor)?
-    } else {
-        interop.CreateForWindow(hwnd)?
-    };
-    let size = item.Size()?;
-
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-        &winrt_device,
-        DirectXPixelFormat::B8G8R8A8UIntNormalized,
-        2,
-        size,
-    )?;
-    let session = pool.CreateCaptureSession(&item)?;
-    session.SetIsCursorCaptureEnabled(false)?;
-    // Throttle to a 60 fps target instead of the compositor's native rate.
-    // TimeSpan is 100 ns units: 166_667 ≈ 16.67 ms.
-    let _ = session.SetMinUpdateInterval(TimeSpan { duration: 166_667 });
-    session.StartCapture()?;
+fn capture_inner(seconds: f64, filter: Option<&str>) -> Result<CaptureStats> {
+    let gpu = GpuContext::new()?;
+    let source = WgcSource::start(&gpu.device, filter)?;
 
     let started = Instant::now();
     let mut times: Vec<i64> = Vec::new();
     let mut latest: Option<ID3D11Texture2D> = None;
     while started.elapsed().as_secs_f64() < seconds {
-        match pool.TryGetNextFrame() {
-            Ok(frame) => {
-                times.push(frame.SystemRelativeTime()?.duration);
-                let surface = frame.Surface()?;
-                let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
-                latest = Some(access.GetInterface()?);
-                // Every frame must be closed exactly once, or pool delivery stalls.
-                frame.Close()?;
+        match source.try_next()? {
+            Some((texture, timestamp)) => {
+                times.push(timestamp);
+                latest = Some(texture);
             }
-            Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            None => std::thread::sleep(Duration::from_millis(2)),
         }
     }
 
     let nonblack_pct = match &latest {
-        Some(texture) => nonblack_share(&device, &context, texture)?,
+        Some(texture) => unsafe { nonblack_share(&gpu.device, &gpu.context, texture)? },
         None => 0.0,
     };
-    session.Close()?;
-    pool.Close()?;
+    source.close()?;
 
     let gaps: Vec<f64> = times
         .windows(2)
@@ -205,9 +240,9 @@ unsafe fn capture_inner(seconds: f64, filter: Option<&str>) -> Result<CaptureSta
     };
 
     Ok(CaptureStats {
-        window,
-        width: size.Width,
-        height: size.Height,
+        window: source.label,
+        width: source.width,
+        height: source.height,
         frames: times.len() as u32,
         span_seconds,
         min_gap_ms: gaps.iter().copied().fold(f64::MAX, f64::min),
@@ -222,6 +257,7 @@ unsafe fn capture_inner(seconds: f64, filter: Option<&str>) -> Result<CaptureSta
 }
 
 /// Diagnostic-only: copy one captured texture to a staging texture and sample it.
+/// The recording path never calls this.
 unsafe fn nonblack_share(
     device: &ID3D11Device,
     context: &ID3D11DeviceContext,
