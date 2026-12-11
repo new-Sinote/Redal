@@ -25,6 +25,9 @@ pub struct GpuContext {
 
 impl GpuContext {
     pub fn new() -> Result<Self> {
+        // BGRA: WGC interop. VIDEO_SUPPORT: video processor. The latter is what makes
+        // the encoder/MFT path possible at all.
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
         unsafe {
             let mut device = None;
             let mut context = None;
@@ -33,9 +36,7 @@ impl GpuContext {
                 None::<&IDXGIAdapter>,
                 D3D_DRIVER_TYPE_HARDWARE,
                 HMODULE::default(),
-                // BGRA: WGC interop. VIDEO_SUPPORT: video processor. The latter is what makes
-                // the encoder/MFT path possible at all.
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                flags,
                 Some(&[D3D_FEATURE_LEVEL_11_0]),
                 D3D11_SDK_VERSION,
                 Some(&mut device),

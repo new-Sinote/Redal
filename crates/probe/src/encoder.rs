@@ -378,7 +378,6 @@ unsafe fn take_input_type(
     let mut chosen = None;
     while let Ok(offered) = transform.GetInputAvailableType(0, index) {
         let offered_subtype = offered.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default();
-        println!("  offered input {index}: {offered_subtype:?}");
         if chosen.is_none() && offered_subtype == *subtype {
             chosen = Some(offered);
         }

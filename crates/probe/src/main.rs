@@ -140,6 +140,9 @@ fn mux(path: &Path) -> Result<(), Box<dyn Error>> {
 /// If the MFT will not take the texture, this reports that and stops — no CPU fallback.
 fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>> {
     capture::with_apartment(|| {
+        // Required: without it the device manager cannot hand the device to the MFT, and
+        // ProcessInput fails with MF_E_UNSUPPORTED_D3D_TYPE.
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
         let gpu = gpu::GpuContext::new()?;
         let source =
             capture::WgcSource::start(&gpu.device, target.as_deref().or(Some("--monitor")))?;
@@ -179,6 +182,12 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
         let mut max_gop = 0u64;
         let mut first_pts = i64::MIN;
         let mut last_pts = 0i64;
+        // The clip itself: the same zero-copy packets, muxed in-process.
+        let clip_path = Path::new("target/probe-zero.mp4");
+        let mut muxer = muxide::api::MuxerBuilder::new(File::create(clip_path)?)
+            .video(muxide::api::VideoCodec::H264, WIDTH, HEIGHT, FPS as f64)
+            .build()?;
+        let mut mux_error: Option<String> = None;
         let mut sink = |packet: encoder::EncodedPacket| {
             if first_pts == i64::MIN {
                 first_pts = packet.pts_100ns;
@@ -192,10 +201,17 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
                 since_key = 0;
             }
             packets += 1;
+            if mux_error.is_none() {
+                let pts_seconds = packet.pts_100ns as f64 / 10_000_000.0;
+                if let Err(error) = muxer.write_video(pts_seconds, &packet.data, packet.keyframe) {
+                    mux_error = Some(error.to_string());
+                }
+            }
         };
 
         let frame_duration = 10_000_000 / FPS as i64;
-        let tick = Duration::from_nanos(10_000_000_000 / FPS as u64);
+        // 1e9 ns per second / fps. A 60 Hz tick is 16_666_666 ns.
+        let tick = Duration::from_nanos(1_000_000_000 / FPS as u64);
         let started = Instant::now();
         let mut next_tick = Instant::now();
         let mut pts = 0i64;
@@ -205,22 +221,39 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
         let mut duplicates = 0u64;
         let mut skipped = 0u64;
         let mut sent = 0u64;
+        // Where the wall clock actually goes, in ms.
+        let mut t_pump = 0.0f64;
+        let mut t_pull = 0.0f64;
+        let mut t_convert = 0.0f64;
+        let mut t_submit = 0.0f64;
+        let mut t_iter = 0u64;
+        let mut t_iter_total = 0.0f64;
 
         while started.elapsed().as_secs_f64() < seconds {
+            let probe_iter = Instant::now();
+            let probe_t = Instant::now();
             let _ = encoder.pump(&mut sink)?;
+            t_pump += probe_t.elapsed().as_secs_f64() * 1000.0;
             let now = Instant::now();
             if now >= next_tick {
                 if encoder.wants_input() {
-                    match source.try_next()? {
+                    let probe_t = Instant::now();
+                    let next_frame = source.try_next()?;
+                    t_pull += probe_t.elapsed().as_secs_f64() * 1000.0;
+                    match next_frame {
                         Some((texture, _compositor_time)) => {
                             captured += 1;
                             slot = (slot + 1) % converter.slots();
+                            let probe_t = Instant::now();
                             converter
                                 .convert(&texture, slot)
                                 .map_err(|error| format!("video-processor blit: {error}"))?;
+                            t_convert += probe_t.elapsed().as_secs_f64() * 1000.0;
+                            let probe_t = Instant::now();
                             encoder
                                 .submit(converter.output(slot), pts)
                                 .map_err(|error| format!("MFT ProcessInput: {error}"))?;
+                            t_submit += probe_t.elapsed().as_secs_f64() * 1000.0;
                             last_slot = Some(slot);
                             sent += 1;
                         }
@@ -228,7 +261,9 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
                             // Static scene: re-submit the last NV12 texture so the stream keeps
                             // a fixed cadence and the GOP stays bounded in wall-clock time.
                             Some(previous) => {
+                                let probe_t = Instant::now();
                                 encoder.submit(converter.output(previous), pts)?;
+                                t_submit += probe_t.elapsed().as_secs_f64() * 1000.0;
                                 duplicates += 1;
                                 sent += 1;
                             }
@@ -245,14 +280,20 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
                     next_tick = now + tick;
                 }
             } else {
-                // Drain the pool without keeping a stale texture; holding one would stall it.
-                let _ = source.try_next()?;
+                // Leave the pool alone: draining here discards frames the next tick wanted.
+                // Holding nothing means the pool replaces its own latest frame.
                 std::thread::sleep(Duration::from_millis(1));
+                t_iter += 1;
             }
+            t_iter_total += probe_iter.elapsed().as_secs_f64() * 1000.0;
         }
 
         encoder.drain(&mut sink)?;
         source.close()?;
+        muxer.finish()?;
+        if let Some(error) = mux_error {
+            return Err(format!("muxide rejected a packet: {error}").into());
+        }
 
         let elapsed = started.elapsed().as_secs_f64();
         println!("captured  : {captured} WGC frames in {elapsed:.2} s");
@@ -272,6 +313,10 @@ fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>>
         println!(
             "verify    : input buffer wraps our NV12 texture = {}",
             encoder.input_is_our_texture
+        );
+        println!(
+            "time ms   : pump {t_pump:.0}  pull {t_pull:.0}  convert {t_convert:.0}  submit {t_submit:.0}  (total {:.0})  iters {t_iter}  body {t_iter_total:.0}",
+            t_pump + t_pull + t_convert + t_submit
         );
         if packets == 0 {
             return Err("no encoded packets: the GPU path produced nothing".into());
