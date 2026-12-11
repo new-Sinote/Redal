@@ -8,7 +8,9 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 Build the Redal Windows media clipper in gated steps. Steps 0–3.5, **Step 4 (audio) and
 Step 5 (detection/sessions/recovery/DXGI) are implemented** (`7a5bbff`; per-process
 loopback BLOCKED — activation API fail-fasts, see `docs/ai/STEP-5-GATE-REPORT.md`).
-**Step 6 awaited — do not start without approval.**
+**Step 6 (performance gate) IN PROGRESS** — method approved + amended
+(`docs/ai/STEP-6-METHOD.md`), thresholds locked pre-run; Phase B/C/D executing.
+Step 7 not started.
 Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
