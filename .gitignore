@@ -11,6 +11,9 @@
 *.avcc
 *.pcap
 /bench/results/
+/bench/*.log
+/bench/step4clips/
+/bench/step4drift/
 
 # MSVC / VS
 *.pdb
