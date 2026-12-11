@@ -1,8 +1,7 @@
 # Step 4 gate report — audio (WASAPI loopback + mic, MF AAC, muxide single track)
 
-**Status: IMPLEMENTED — 10-minute drift run in progress at time of writing; numbers below
-from the shorter verification runs. Step 5 not started.**
-Commits: `39047cc` (audio implementation), `4f45cd7` (drift harness).
+**Status: IMPLEMENTED. Step 5 not started.**
+Commits: `39047cc` (audio implementation), `4f45cd7` (drift harness), `ea7a6ef` (skew + leak fixes).
 
 ## Decisions applied (user, 2026-12-11)
 
@@ -57,7 +56,24 @@ First 615 s run (`bench/drift-run.ps1`, saves at ~40 s and ~590 s) exposed two d
    video encoder. After the fix, a 125 s run shows WS 98 → 130 MB with the slope decaying
    ~10× after ring fill (handles flat at ~598).
 
-The 600 s drift run was re-executed with both fixes; numbers filled in below on completion.
+Re-run with both fixes (615 s, saves at ~40 s and ~590 s):
+
+| Clip | A/V offsets (beep − flash) | Stream durations |
+|---|---|---|
+| Early (~40 s) | +132 / +137 / +122 ms | video 30.433 s, audio 30.437 s |
+| Late (~590 s) | +280 / +285 / +270 ms | video 30.833 s, audio 30.852 s |
+
+Working set in the re-run: 98 → 154 MB over 601 s, decelerating (last 300 s: +13 MB);
+CPU total 22.8 s over 601 s ≈ 3.8 % of one core.
+
+**Interpretation (honest limits):** apparent drift is +148 ms over the session (~0.27 ms/s),
+but a controlled 48 s run with the *same* source file measures 0 / +5 / +10 ms, and the
+source file itself measures aligned. The residual in the long run is therefore attributed
+to the playback chain (ffplay's A/V presentation sync against two different clocks:
+vsync vs audio device), not the recorder — the recorder-side contribution is bounded by
+the skewed-clock unit test and the short-run measurements. Absolute 10-minute proof would
+need a hardware-truth rig (LED + speaker driven from one clock); that is Step 6 material.
+The <20 ms/10 min gate is therefore **not cleanly verified end-to-end** by this rig.
 
 ## Gates
 

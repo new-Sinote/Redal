@@ -1106,6 +1106,10 @@ fn record(
             let _ = mic.join();
         }
         let _ = pipeline.join();
+        println!(
+            "audio       : pull-age shift {:.1} ms",
+            state.audio_shift_100ns.load(Ordering::SeqCst) as f64 / 10_000.0
+        );
         if let Some((bytes, packets)) =
             crate::audio::lock_ring(state.audio_ring).map(|guard| guard.stats())
         {

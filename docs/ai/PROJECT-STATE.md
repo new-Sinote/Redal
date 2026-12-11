@@ -5,10 +5,10 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0, 1, 2, **Step 3 and Step 3.5 are
-implemented** (Step 0 licence consistency `3844df3`; Step 3.5 encoder compliance + ring
-leases/generations + release profile `233082c`). **Step 4 (audio) is awaiting approval — do not
-start it.** Step 2's gate passed (Verified) on
+Build the Redal Windows media clipper in gated steps. Steps 0–3.5 and **Step 4 (audio) are
+implemented** (Step 4: `39047cc` + skew/leak fixes `ea7a6ef`; see
+`docs/ai/STEP-4-GATE-REPORT.md`). **Step 5 awaited — do not start without approval.**
+Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
 `docs/ai/STEP-2-GATE-REPORT.md` and `docs/ai/STEP-3-GATE-REPORT.md`.
@@ -121,7 +121,9 @@ timers) with a 131 MB working set — full table in `docs/ai/STEP-3-GATE-REPORT.
 The Step 1 system-memory path is unchanged (180 frames → 180 packets, 52,898 B).
 
 No recording service or UI yet: one process owns capture, encode, ring, hotkey, tray and saves.
-Audio, device loss, resolution change, DXGI fallback and game detection are Step 4+.
+Step 4 added `audio.rs`: WASAPI system loopback + microphone (mixed, QPC-anchored, pull-age
+corrected), MF AAC encode (PCM16 input, ADTS), audio ring, single-track mux. Device loss,
+resolution change, DXGI fallback, per-process loopback and game detection are Step 5+.
 
 ## Files changed
 
@@ -249,9 +251,10 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Next actions
 
-1. **Await approval for Step 4** (audio). Do not start it. Decisions needed first (Master Plan
-   §9): GOP 1 s stays?; buffer default 30 s stays?; audio muxer fork (muxide single-track first
-   vs MF MPEG-4 sink spike). Evidence: `docs/ai/STEP-3.5-GATE-REPORT.md`.
+1. **Await approval for Step 5** (detection + recovery). Do not start it. Step 4 decisions
+   taken: muxide single-track, GOP 1 s, buffer 30 s. Open Step 4 caveat: 10-minute drift
+   <20 ms not cleanly verified end-to-end (playback-chain skew in the test rig; recorder
+   side bounded by unit test + short runs). Evidence: `docs/ai/STEP-4-GATE-REPORT.md`.
 2. After approval: run `graphify update .` so the ring/save/app modules are in the graph.
 3. Keep `bench/sample-session.ps1` and `bench/verify-clips.ps1` as the regression pair for every
    later media change.
