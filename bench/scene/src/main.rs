@@ -441,8 +441,11 @@ unsafe fn run(mode: &str, seconds: f64, exclusive: bool, gpu_mode: bool) -> Resu
     let iterations_each = if gpu_mode {
         0
     } else {
-        // ~6 ms of single-thread work per frame, split across main + workers.
-        calibrate_iterations(6.0) / (worker_count as u64 + 1)
+        // ~6 ms of work PER THREAD per frame: every core stays busy for the whole frame,
+        // so a recorder genuinely contends for CPU. (Dividing by thread count instead
+        // made the scene DWM-paced at ~164 Hz with idle cores — measured in Step 6
+        // Phase B run 1 and corrected before the recorded runs.)
+        calibrate_iterations(6.0)
     };
     println!(
         "scene: mode={mode} exclusive={exclusive} tearing={tearing_allowed} workers={worker_count} iters_each={iterations_each} size={width}x{height}"
@@ -509,7 +512,9 @@ unsafe fn run(mode: &str, seconds: f64, exclusive: bool, gpu_mode: bool) -> Resu
             // refused immediately after creation on this machine — measured).
             match swapchain.SetFullscreenState(true, None) {
                 Ok(()) => println!("scene: exclusive fullscreen active (retry)"),
-                Err(error) => println!("scene: exclusive fullscreen unavailable ({error}); borderless continues"),
+                Err(error) => println!(
+                    "scene: exclusive fullscreen unavailable ({error}); borderless continues"
+                ),
             }
         }
     }

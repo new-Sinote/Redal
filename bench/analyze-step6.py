@@ -106,7 +106,7 @@ def telemetry_stats(path):
         vals = []
         for r in rows:
             for k, raw in r.items():
-                if k and substr in k:
+                if k and substr in k and raw is not None:
                     v = fnum(raw.strip().replace(" W", "").replace(" MiB", "").replace(" %", "").replace(" MHz", ""))
                     if v is not None:
                         vals.append(v)
