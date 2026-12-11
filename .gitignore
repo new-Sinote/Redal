@@ -19,6 +19,11 @@
 /bench/fake/
 /bench/check-err.txt
 /bench/dumps/
+/bench/scene/target/
+/bench/flashsrc/target/
+/bench/step6clips/
+/bench/step6drift/
+/bench/step6soak/
 /bench/ws-*.log
 /bench/ws-*.err
 
