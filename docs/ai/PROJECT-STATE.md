@@ -5,8 +5,10 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0, 1, 2 and **Step 3 are implemented
-and measured**; Step 3's gate is **awaiting approval**. Step 2's gate passed (Verified) on
+Build the Redal Windows media clipper in gated steps. Steps 0, 1, 2, **Step 3 and Step 3.5 are
+implemented** (Step 0 licence consistency `3844df3`; Step 3.5 encoder compliance + ring
+leases/generations + release profile `233082c`). **Step 4 (audio) is awaiting approval — do not
+start it.** Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
 `docs/ai/STEP-2-GATE-REPORT.md` and `docs/ai/STEP-3-GATE-REPORT.md`.
@@ -239,14 +241,17 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
   `bench/results/` for a real source, so no §6 comparison exists yet.
 - muxide with `default-features = false` resolves ~10 crates (serde, serde_json, thiserror, …);
   acceptable, revisit if a smaller muxer earns its place.
-- Whether the project license stays `MIT OR Apache-2.0` (provisional, README wording).
+- Project license is **GPL-2.0-only** (decided 2026-12-11, ADR-0003): Redal ports WatchDog
+  product logic. `LICENSE`/`NOTICE`/`deny.toml`/README updated in `3844df3`.
 - Per-process audio loopback minimum build unverified.
 - Invented `C-*` guideline citations remain in 6 Rust skills (advice is sound; IDs are not).
 - Four Rust-skill description pairs overlap; a workspace prompt loads 5 skills at once.
 
 ## Next actions
 
-1. **Await approval for Step 4** (audio + hotkey/trigger path per SuperPrompt §9). Do not start it.
+1. **Await approval for Step 4** (audio). Do not start it. Decisions needed first (Master Plan
+   §9): GOP 1 s stays?; buffer default 30 s stays?; audio muxer fork (muxide single-track first
+   vs MF MPEG-4 sink spike). Evidence: `docs/ai/STEP-3.5-GATE-REPORT.md`.
 2. After approval: run `graphify update .` so the ring/save/app modules are in the graph.
 3. Keep `bench/sample-session.ps1` and `bench/verify-clips.ps1` as the regression pair for every
    later media change.
