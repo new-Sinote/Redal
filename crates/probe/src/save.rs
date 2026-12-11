@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
+use crate::audio::{AudioPacket, CHANNELS, SAMPLE_RATE};
 use crate::ring::Snapshot;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -37,6 +38,8 @@ pub struct SavedClip {
     /// latency report can name stages instead of guessing.
     pub mux_ms: u64,
     pub rename_ms: u64,
+    /// AAC packets written (0 when the audio ring was empty or audio was disabled).
+    pub audio_packets: usize,
 }
 
 /// Free physical memory, or `None` if the query failed (then the save is allowed).
@@ -52,15 +55,24 @@ pub fn free_mb() -> Option<u64> {
 }
 
 /// Snapshot → MP4 in `config.folder`, with a fresh timestamped name.
-pub fn save(snapshot: Snapshot, config: &SaveConfig) -> Result<SavedClip> {
+/// `audio_shift_100ns` is the measured WGC pull-age: audio content times are shifted by it
+/// onto the video tick clock (see `Shared::audio_shift_100ns` in app.rs).
+pub fn save(
+    snapshot: Snapshot,
+    audio: &[AudioPacket],
+    audio_shift_100ns: i64,
+    config: &SaveConfig,
+) -> Result<SavedClip> {
     fs::create_dir_all(&config.folder)?;
     let destination = unique_path(&config.folder, &config.prefix)?;
-    write_clip(snapshot, config, &destination)
+    write_clip(snapshot, audio, audio_shift_100ns, config, &destination)
 }
 
 /// Snapshot → MP4 at an explicit path (used by the `zero-copy` regression probe).
 pub fn write_clip(
     snapshot: Snapshot,
+    audio: &[AudioPacket],
+    audio_shift_100ns: i64,
     config: &SaveConfig,
     destination: &Path,
 ) -> Result<SavedClip> {
@@ -85,23 +97,64 @@ pub fn write_clip(
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
     }
+    // Audio slice on the same clock: packets overlapping [base, end], rebased like video.
+    // A packet straddling `base` starts at 0 (muxide rejects negative and decreasing pts);
+    // at most one AAC frame (21 ms) of shift, measured in the Step 4 gate run.
+    let clip_end = packets[packets.len() - 1].pts_100ns + packets[packets.len() - 1].duration_100ns;
+    let mut audio_slice: Vec<(f64, &[u8])> = Vec::new();
+    for packet in audio {
+        let effective_pts = packet.pts_100ns + audio_shift_100ns;
+        if effective_pts + packet.duration_100ns <= base || effective_pts >= clip_end {
+            continue;
+        }
+        let seconds = ((effective_pts - base).max(0) as f64) / 10_000_000.0;
+        if let Some((last_seconds, _)) = audio_slice.last() {
+            if seconds < *last_seconds {
+                continue;
+            }
+        }
+        audio_slice.push((seconds, packet.data.as_slice()));
+    }
+    let audio_packets = audio_slice.len();
+
     // Write beside the destination, then rename: a half-written clip never carries a real name.
     let temp = destination.with_extension("tmp");
     let mux_started = std::time::Instant::now();
     {
         let file = File::create(&temp)?;
-        let mut muxer = muxide::api::MuxerBuilder::new(file)
-            .video(
-                muxide::api::VideoCodec::H264,
-                config.width,
-                config.height,
-                config.fps as f64,
-            )
-            .build()?;
-        for packet in packets {
+        let mut builder = muxide::api::MuxerBuilder::new(file).video(
+            muxide::api::VideoCodec::H264,
+            config.width,
+            config.height,
+            config.fps as f64,
+        );
+        if audio_packets > 0 {
+            builder = builder.audio(
+                muxide::api::AudioCodec::Aac(muxide::api::AacProfile::Lc),
+                SAMPLE_RATE,
+                CHANNELS,
+            );
+        }
+        let mut muxer = builder.build()?;
+        let mut audio_iter = audio_slice.into_iter().peekable();
+        for (index, packet) in packets.iter().enumerate() {
             // Rebase to zero: the clip starts at 0, whatever the encoder clock said.
             let seconds = (packet.pts_100ns - base) as f64 / 10_000_000.0;
+            if index > 0 {
+                // Interleave: audio due by now goes out before this video frame. The first
+                // video frame is written before any audio (muxide requires that order).
+                while let Some(&(audio_seconds, data)) = audio_iter.peek() {
+                    if audio_seconds > seconds {
+                        break;
+                    }
+                    muxer.write_audio(audio_seconds, data)?;
+                    audio_iter.next();
+                }
+            }
             muxer.write_video(seconds, packet.data.as_slice(), packet.keyframe)?;
+        }
+        for (audio_seconds, data) in audio_iter {
+            muxer.write_audio(audio_seconds, data)?;
         }
         muxer.finish()?;
     }
@@ -120,6 +173,7 @@ pub fn write_clip(
         first_is_keyframe,
         mux_ms,
         rename_ms,
+        audio_packets,
     })
 }
 

@@ -10,6 +10,7 @@
 //!   probe zero-copy [secs]    Step 2 gate regression: record N s, save one clip, no CPU copy
 
 mod app;
+mod audio;
 mod capture;
 mod encoder;
 mod gpu;
@@ -74,6 +75,7 @@ fn main() {
         "record" => parse_record(&rest).and_then(|options| app::run(&SETTINGS, options)),
         "zero-copy" => zero_copy(&rest),
         "save" => app::request_save_externally(),
+        "audio-tone" => audio_tone(),
         "startup" => app::startup_command(rest.first().map(String::as_str)),
         "help" | "--help" | "-h" => {
             usage();
@@ -157,6 +159,18 @@ fn parse_record(args: &[String]) -> Result<app::Options, Box<dyn Error>> {
                 options.min_free_mb = value(1)?.parse()?;
                 index += 2;
             }
+            "--no-audio" => {
+                options.audio_enabled = false;
+                index += 1;
+            }
+            "--no-system-audio" => {
+                options.system_audio = false;
+                index += 1;
+            }
+            "--no-mic" => {
+                options.mic_audio = false;
+                index += 1;
+            }
             other => return Err(format!("unknown option: {other}").into()),
         }
     }
@@ -177,6 +191,46 @@ fn zero_copy(args: &[String]) -> Result<(), Box<dyn Error>> {
         ..app::Options::default()
     };
     app::run(&SETTINGS, options)
+}
+
+/// Offline AAC isolation probe: feed a synthetic 440 Hz sine straight into the AAC encoder
+/// and write the ADTS stream out, so encoder/ADTS bugs separate from capture/mixer bugs.
+fn audio_tone() -> Result<(), Box<dyn Error>> {
+    use std::io::Write;
+    unsafe {
+        windows::Win32::Media::MediaFoundation::MFStartup(
+            windows::Win32::Media::MediaFoundation::MF_VERSION,
+            windows::Win32::Media::MediaFoundation::MFSTARTUP_FULL,
+        )?;
+    }
+    let mut encoder = audio::AacEncoder::new()?;
+    println!("encoder   : {}", encoder.name);
+    let mut file = std::fs::File::create("target/audio-tone.aac")?;
+    let mut packets = 0u64;
+    let mut sink = |packet: audio::AudioPacket| {
+        packets += 1;
+        let _ = file.write_all(&packet.data);
+    };
+    let frames_total = 48_000 * 2;
+    let mut phase = 0f32;
+    let step = 2.0 * std::f32::consts::PI * 440.0 / 48_000.0;
+    let mut fed = 0usize;
+    while fed < frames_total {
+        let block = 1024usize.min(frames_total - fed);
+        let mut pcm = Vec::with_capacity(block * 2);
+        for _ in 0..block {
+            let value = phase.sin() * 0.5;
+            pcm.push(value);
+            pcm.push(value);
+            phase += step;
+        }
+        let pts = (fed as i64) * 10_000_000 / 48_000;
+        encoder.submit(&pcm, pts, &mut sink)?;
+        fed += block;
+    }
+    encoder.drain(&mut sink)?;
+    println!("packets   : {packets}");
+    Ok(())
 }
 
 /// Probe A2: raw hardware encode, no container.

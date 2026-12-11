@@ -76,6 +76,10 @@ pub struct Options {
     pub min_free_mb: u64,
     /// When set, one clip is written here at shutdown (the `zero-copy` regression probe).
     pub out: Option<PathBuf>,
+    /// System loopback + microphone capture (Step 4). Off only via `--no-audio`.
+    pub audio_enabled: bool,
+    pub system_audio: bool,
+    pub mic_audio: bool,
 }
 
 impl Default for Options {
@@ -89,6 +93,9 @@ impl Default for Options {
             prefix: "Redal".into(),
             min_free_mb: 512,
             out: None,
+            audio_enabled: true,
+            system_audio: true,
+            mic_audio: true,
         }
     }
 }
@@ -114,6 +121,11 @@ struct Shared {
     save_busy: AtomicBool,
     quitting: AtomicBool,
     ring: Mutex<PacketRing>,
+    audio_ring: &'static Mutex<crate::audio::AudioRing>,
+    /// Median WGC frame pull-age (100 ns): how far behind its tick timestamp a captured
+    /// frame's content actually is. Audio is shifted by this at save so both tracks
+    /// describe the same instant (measured −22 ms flash/beep offset without it).
+    audio_shift_100ns: std::sync::atomic::AtomicI64,
     save_done: KernelHandle,
     save_failed: KernelHandle,
     config: SaveConfig,
@@ -165,11 +177,16 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
         options.clip_seconds,
         settings.gop_frames,
     );
+    let audio_ring: &'static Mutex<crate::audio::AudioRing> = Box::leak(Box::new(Mutex::new(
+        crate::audio::AudioRing::for_clip(options.clip_seconds),
+    )));
     let state: &'static Shared = Box::leak(Box::new(Shared {
         hwnd: AtomicIsize::new(0),
         save_busy: AtomicBool::new(false),
         quitting: AtomicBool::new(false),
         ring: Mutex::new(PacketRing::new(ring_config)),
+        audio_ring,
+        audio_shift_100ns: std::sync::atomic::AtomicI64::new(0),
         save_done: done,
         save_failed: failed,
         config: SaveConfig {
@@ -219,12 +236,24 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
         let stop = std::sync::Arc::clone(&stop);
         let settings = *settings;
         let target = options.target.clone();
+        let audio_enabled = options.audio_enabled;
+        let system_audio = options.system_audio;
+        let mic_audio = options.mic_audio;
         std::thread::Builder::new()
             .name("recorder".into())
             // Box<dyn Error> is not Send: flatten to a string at the thread boundary.
             .spawn(move || {
-                capture::with_apartment(|| recorder_loop(&settings, target.as_deref(), &stop))
-                    .map_err(|error| error.to_string())
+                capture::with_apartment(|| {
+                    recorder_loop(
+                        &settings,
+                        target.as_deref(),
+                        &stop,
+                        audio_enabled,
+                        system_audio,
+                        mic_audio,
+                    )
+                })
+                .map_err(|error| error.to_string())
             })?
     };
 
@@ -261,7 +290,16 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
             snapshot.generation
         );
         let lease_id = snapshot.lease_id;
-        let clip_result = save::write_clip(snapshot, &state.config, &out);
+        let audio = crate::audio::lock_ring(state.audio_ring)
+            .map(|guard| guard.snapshot())
+            .unwrap_or_default();
+        let clip_result = save::write_clip(
+            snapshot,
+            &audio,
+            state.audio_shift_100ns.load(Ordering::SeqCst),
+            &state.config,
+            &out,
+        );
         release_lease(state, lease_id);
         let clip = clip_result?;
         println!(
@@ -376,9 +414,10 @@ fn request_save() {
             match &result {
                 Ok(clip) => {
                     println!(
-                        "[save] {elapsed} ms  {}  {} packets  {:.2} s  {} bytes  keyframe-first={}  mux {} ms rename {} ms",
+                        "[save] {elapsed} ms  {}  {} packets (+{} audio)  {:.2} s  {} bytes  keyframe-first={}  mux {} ms rename {} ms",
                         clip.path.display(),
                         clip.packets,
+                        clip.audio_packets,
                         clip.duration_s,
                         clip.bytes,
                         clip.first_is_keyframe,
@@ -427,7 +466,15 @@ fn save_now(state: &'static Shared) -> Result<SavedClip> {
         release_lease(state, lease_id);
         return Err("the buffer is empty; give it a few seconds after startup".into());
     }
-    let result = save::save(snapshot, &state.config);
+    let audio = crate::audio::lock_ring(state.audio_ring)
+        .map(|guard| guard.snapshot())
+        .unwrap_or_default();
+    let result = save::save(
+        snapshot,
+        &audio,
+        state.audio_shift_100ns.load(Ordering::SeqCst),
+        &state.config,
+    );
     release_lease(state, lease_id);
     result
 }
@@ -830,12 +877,22 @@ fn recorder_loop(
     settings: &encoder::Settings,
     target: Option<&str>,
     stop: &AtomicBool,
+    audio_enabled: bool,
+    system_audio: bool,
+    mic_audio: bool,
 ) -> Result<RunStats> {
     unsafe {
         // Without this the device manager cannot hand the device to the MFT.
         MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
     }
-    let outcome = record(settings, target, stop);
+    let outcome = record(
+        settings,
+        target,
+        stop,
+        audio_enabled,
+        system_audio,
+        mic_audio,
+    );
     // The encoder, converter and device are dropped before this point, inside `record`.
     unsafe {
         let _ = MFShutdown();
@@ -847,6 +904,9 @@ fn record(
     settings: &encoder::Settings,
     target: Option<&str>,
     stop: &AtomicBool,
+    audio_enabled: bool,
+    system_audio: bool,
+    mic_audio: bool,
 ) -> Result<RunStats> {
     let gpu = GpuContext::new()?;
     let source = WgcSource::start(&gpu.device, target.or(Some("--monitor")))?;
@@ -880,6 +940,22 @@ fn record(
     let state = shared().ok_or("app state not initialised")?;
     // Two sets of counters so the encoder callback and the capture loop never borrow the same
     // struct: the callback owns `pushed`, the loop owns `busy`, and they merge at the end.
+    // Audio shares this T0 with the video tick below (video pts start at 0 at loop start;
+    // audio pts are QPC buffer times minus T0), which is what keeps the tracks in sync.
+    let audio_stop = std::sync::Arc::new(AtomicBool::new(false));
+    let audio_handles = if audio_enabled {
+        let t0 = crate::audio::qpc_100ns();
+        Some(crate::audio::spawn_audio(
+            t0,
+            std::sync::Arc::clone(&audio_stop),
+            state.audio_ring,
+            system_audio,
+            mic_audio,
+        ))
+    } else {
+        None
+    };
+
     let mut pushed = RunStats::default();
     let mut busy = RunStats::default();
     let mut first_pts = i64::MIN;
@@ -922,6 +998,8 @@ fn record(
         let mut pts = 0i64;
         let mut slot = 0usize;
         let mut last_slot = None;
+        let mut age_sum = 0i64;
+        let mut age_samples = 0i64;
 
         while !stop.load(Ordering::SeqCst) {
             let body = Instant::now();
@@ -937,7 +1015,17 @@ fn record(
                     let next_frame = source.try_next()?;
                     busy.timings[1] += phase.elapsed().as_secs_f64() * 1000.0;
                     match next_frame {
-                        Some((texture, _compositor_time)) => {
+                        Some((texture, compositor_time)) => {
+                            // Pull-age calibration (flashes/beeps measured −22 ms without
+                            // it): the frame's content is this old when the tick pulls it.
+                            // Average the first 120 after a 2-frame startup warmup, then freeze.
+                            if busy.captured >= 2 && age_samples < 120 {
+                                age_sum += crate::audio::qpc_100ns() - compositor_time;
+                                age_samples += 1;
+                                state
+                                    .audio_shift_100ns
+                                    .store(age_sum / age_samples, Ordering::SeqCst);
+                            }
                             busy.captured += 1;
                             slot = (slot + 1) % converter.slots();
                             let phase = Instant::now();
@@ -1005,6 +1093,28 @@ fn record(
 
         encoder.drain(&mut sink)?;
         busy.elapsed_s = started.elapsed().as_secs_f64();
+    }
+
+    // Audio threads end on their own latch plus channel close; join them before MFShutdown
+    // in recorder_loop so the pipeline's MFStartup/MFShutdown refcount stays nested.
+    if let Some((system, mic, pipeline)) = audio_handles {
+        audio_stop.store(true, Ordering::SeqCst);
+        if let Some(system) = system {
+            let _ = system.join();
+        }
+        if let Some(mic) = mic {
+            let _ = mic.join();
+        }
+        let _ = pipeline.join();
+        if let Some((bytes, packets)) =
+            crate::audio::lock_ring(state.audio_ring).map(|guard| guard.stats())
+        {
+            println!(
+                "audio       : {} AAC packets, {:.1} MB in ring at stop",
+                packets,
+                bytes as f64 / 1_000_000.0
+            );
+        }
     }
 
     source.close()?;
