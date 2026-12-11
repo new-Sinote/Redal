@@ -1,14 +1,10 @@
 //! Probe A2: drive the hardware H.264 MFT with synthetic NV12 frames.
 //!
-#![allow(unsafe_op_in_unsafe_fn)] // every fn here is the Win32/COM boundary
-
 //! Deliberately small: system-memory NV12 in, encoded bytes out, no D3D11 yet.
 //! If the MFT refuses system memory, the probe reports that instead of hiding it.
+#![allow(unsafe_op_in_unsafe_fn)] // every fn here is the Win32/COM boundary
 
 use std::error::Error;
-use std::fs::File;
-use std::io::Write;
-use std::path::Path;
 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -27,6 +23,14 @@ pub struct EncodeStats {
     pub encoder: String,
 }
 
+/// One encoded access unit, still in Annex-B form (start-code delimited).
+pub struct Packet<'a> {
+    pub data: &'a [u8],
+    /// Presentation time from the encoder, in 100 ns units.
+    pub pts_100ns: i64,
+    pub keyframe: bool,
+}
+
 /// Media Foundation packs two 32-bit values into one UINT64 attribute.
 fn pack(high: u32, low: u32) -> u64 {
     ((high as u64) << 32) | low as u64
@@ -36,28 +40,31 @@ fn unpack(value: u64) -> (u32, u32) {
     ((value >> 32) as u32, value as u32)
 }
 
-/// Encode `frames` synthetic NV12 frames to a raw H.264 elementary stream.
-pub fn encode_h264(
-    path: &Path,
+/// Encode `frames` synthetic NV12 frames, handing every encoded packet to `sink`.
+pub fn encode_h264<F>(
     width: u32,
     height: u32,
     fps: u32,
     frames: u32,
-) -> Result<EncodeStats> {
+    mut sink: F,
+) -> Result<EncodeStats>
+where
+    F: FnMut(Packet<'_>) -> Result<()>,
+{
     unsafe {
         MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
-        let result = encode_inner(path, width, height, fps, frames);
+        let result = encode_inner(width, height, fps, frames, &mut sink);
         let _ = MFShutdown();
         result
     }
 }
 
 unsafe fn encode_inner(
-    path: &Path,
     width: u32,
     height: u32,
     fps: u32,
     frames: u32,
+    sink: &mut dyn FnMut(Packet<'_>) -> Result<()>,
 ) -> Result<EncodeStats> {
     let started = std::time::Instant::now();
     let (transform, encoder) = pick_h264_encoder()?;
@@ -111,7 +118,6 @@ unsafe fn encode_inner(
     transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
 
     let generator: IMFMediaEventGenerator = transform.cast()?;
-    let mut file = File::create(path)?;
     let mut sent = 0u32;
     let mut packets = 0u32;
     let mut bytes = 0u64;
@@ -151,7 +157,7 @@ unsafe fn encode_inner(
             match transform.ProcessOutput(0, &mut buffers, &mut status) {
                 Ok(()) => {
                     if let Some(sample) = std::mem::ManuallyDrop::take(&mut buffers[0].pSample) {
-                        bytes += write_sample(&sample, &mut file)?;
+                        bytes += emit_sample(&sample, sink)?;
                         packets += 1;
                     }
                 }
@@ -163,7 +169,6 @@ unsafe fn encode_inner(
         }
     }
 
-    file.flush()?;
     Ok(EncodeStats {
         width,
         height,
@@ -197,7 +202,13 @@ unsafe fn renegotiate_output(transform: &IMFTransform, previous: &IMFMediaType) 
     Ok(())
 }
 
-unsafe fn write_sample(sample: &IMFSample, file: &mut File) -> Result<u64> {
+/// Copy the encoded packet out of the sample and hand it to the caller.
+/// The bytes are Annex-B (start-code delimited), which is what the encoder emits
+/// and what muxide accepts directly.
+unsafe fn emit_sample(
+    sample: &IMFSample,
+    sink: &mut dyn FnMut(Packet<'_>) -> Result<()>,
+) -> Result<u64> {
     let buffer = sample.ConvertToContiguousBuffer()?;
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut length: u32 = 0;
@@ -205,11 +216,33 @@ unsafe fn write_sample(sample: &IMFSample, file: &mut File) -> Result<u64> {
     let written = if data.is_null() || length == 0 {
         0
     } else {
-        file.write_all(std::slice::from_raw_parts(data, length as usize))?;
+        let bytes = std::slice::from_raw_parts(data, length as usize);
+        let pts_100ns = sample.GetSampleTime()?;
+        sink(Packet {
+            data: bytes,
+            pts_100ns,
+            keyframe: has_idr(bytes),
+        })?;
         length as u64
     };
     buffer.Unlock()?;
     Ok(written)
+}
+
+/// Annex-B walk: true when the access unit contains an IDR slice (NAL type 5).
+fn has_idr(annexb: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 3 < annexb.len() {
+        if annexb[i] == 0 && annexb[i + 1] == 0 && annexb[i + 2] == 1 {
+            if annexb[i + 3] & 0x1F == 5 {
+                return true;
+            }
+            i += 4;
+        } else {
+            i += 1;
+        }
+    }
+    false
 }
 
 /// Synthetic frame: a moving vertical bar over a gradient. Neutral chroma keeps this
@@ -283,4 +316,24 @@ unsafe fn pick_h264_encoder() -> Result<(IMFTransform, String)> {
     }
 
     chosen.ok_or_else(|| "no hardware H.264 encoder MFT".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idr_detection_handles_both_start_code_widths() {
+        assert!(has_idr(&[0, 0, 0, 1, 0x65, 0x88])); // 4-byte start code, IDR slice
+        assert!(has_idr(&[0, 0, 1, 0x65, 0x88])); // 3-byte start code, IDR slice
+        assert!(!has_idr(&[0, 0, 0, 1, 0x41, 0x9a])); // non-IDR slice
+        assert!(!has_idr(&[0, 0, 0, 1, 0x67, 0x4d])); // SPS only
+        assert!(!has_idr(&[]));
+    }
+
+    #[test]
+    fn attribute_packing_round_trips() {
+        assert_eq!(unpack(pack(1920, 1080)), (1920, 1080));
+        assert_eq!(unpack(pack(60, 1)), (60, 1));
+    }
 }

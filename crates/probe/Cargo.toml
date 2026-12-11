@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+muxide = { version = "0.5", default-features = false }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -18,6 +19,11 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
     "Graphics_Capture",
+    "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
+    "Foundation",
 ] }

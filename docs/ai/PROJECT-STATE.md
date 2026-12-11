@@ -5,8 +5,9 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Stand up a fully equipped AI development environment for the Redal Windows media clipper
-(OpenCode agents, skills, plugins, MCP, knowledge base). Not the clipper itself.
+Build the Redal Windows media clipper in gated steps. Steps 0 and 1 are complete and the
+Step 1 gate report is written; Step 2 (capture → GPU convert → hardware encode → MP4 spike)
+awaits explicit user approval.
 
 ## Active constraints
 
@@ -35,6 +36,11 @@ Stand up a fully equipped AI development environment for the Redal Windows media
 - Ponytail 5.3.3 and Superpowers 7.0.2 registered as project plugins.
 - 5 specialist agents + `/begin-task` + `/resume-task`.
 - Environment probe proved D3D11 11.0, NVENC H.264/HEVC/AV1, WASAPI 48 kHz stereo.
+- Step 0: repo initialized at the root (`baf1c76`), workspace skeleton, pinned toolchain,
+  `deny.toml`, secret scan clean.
+- Step 1: MF hardware H.264 encode verified by ffprobe/ffmpeg; WGC window and monitor capture
+  verified as GPU textures with pacing measured; muxide H.264 MP4 verified by full decode.
+  Report: `docs/ai/STEP-1-GATE-REPORT.md`.
 - Vault is a **local git repo** (no remote): 19 notes committed; overwrite→`git restore` tested.
 - Rust on `PATH` — **verified in-session after restart**: `cargo 1.100.1 (3acc79c0c 2026-11-05)`,
   `rustc 1.100.1 (20ddd0171 2026-11-25)`, `rustup 1.29.3 (edbc831ce 2026-11-02)`;
@@ -47,7 +53,10 @@ Stand up a fully equipped AI development environment for the Redal Windows media
 
 ## Current implementation state
 
-Configuration only. No clipper source code has been written.
+Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with four commands:
+`encoders` (MF hardware MFT enumeration), `encode` (async hardware H.264 of synthetic NV12),
+`mux` (muxide MP4), `capture` (WGC window or `--monitor`). Evidence:
+`docs/ai/STEP-1-GATE-REPORT.md`. No recording service or UI yet.
 
 ## Files changed
 
@@ -79,11 +88,20 @@ Configuration only. No clipper source code has been written.
 | Rust snippets | `rustc 1.100.1` reproduced E0499 (`rust-stdlib`) and `extern blocks must be unsafe` (`rust-by-example`); corrected versions compile, exit 0 |
 | Vault backup | commit → overwrite → `git restore .` → original content restored; `delete_note` still denied |
 
-### Probe crate (throwaway, not in this repo)
+### Probe crate (this repo, 2026-12-11)
 
-`cargo nextest run` 3 passed; `cargo clippy -D warnings` clean; `cargo deny check` ok;
-`cargo machete` clean; `cargo +nightly miri test` 3 passed; ffprobe gate passed on a 3 s
-1080p60 H.264 + AAC clip. The repo itself has no `Cargo.toml` yet, so none of these run here.
+| Check | Evidence |
+|---|---|
+| Workspace builds | `cargo check -p probe` exit 0 |
+| Lint/format | `cargo fmt --all` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0 |
+| Unit tests | `cargo nextest run --workspace` 2 passed (IDR parsing, attribute packing) |
+| Dependencies | `cargo deny check licenses bans sources` → ok; `cargo machete .` clean |
+| Probe A1 | 3 hardware MFTs (AV1/H.264/HEVC), all activate |
+| Probe A2 | 180 frames → 180 Annex-B packets; ffprobe `h264/Main/4.2/1920x1080/180`; decode exit 0 |
+| Probe B | WGC window 1219×832 and monitor 2560×1440 as `ID3D11Texture2D`; 54.1 fps monitor mean gap 18.5 ms; static window = 1 frame (content-driven) |
+| Probe C | muxide MP4 `60/1 fps`, `duration=3.000000`, 180 read frames, keyframes 0/1/2 s, decode exit 0 |
+
+Encoder throughput was not measured: the synthetic frame generator dominates the 6 s run.
 
 ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use libx264 for gate tests.
 
@@ -95,15 +113,21 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Unresolved questions
 
-- `muxide` codec support unverified.
+- Does the hardware MFT accept D3D11 textures via `MFT_MESSAGE_SET_D3D_MANAGER` with no CPU
+  copy? Probes A2 and B did not join capture and encode. This is Step 2's gate.
+- 60 fps capture cap measured 54.1 fps (DWM interval quantization suspected).
+- muxide with `default-features = false` resolves ~10 crates (serde, serde_json, thiserror, …);
+  acceptable for the spike, revisit at Step 3.
+- Whether the project license stays `MIT OR Apache-2.0` (provisional, README wording).
 - Per-process audio loopback minimum build unverified.
 - Invented `C-*` guideline citations remain in 6 Rust skills (advice is sound; IDs are not).
 - Four Rust-skill description pairs overlap; a workspace prompt loads 5 skills at once.
 
 ## Next actions
 
-1. Start the capture spike per `vault/00-Project/Roadmap.md` (create `Cargo.toml`, then the WGC frame-pool probe).
-2. Run `graphify update .` immediately after `cargo new`; confirm symbol coverage before relying on it.
+1. Await Step 2 approval, then build the capture→GPU convert→encode→MP4 spike with the
+   benchmark harness; the open question is the zero-copy D3D11 encoder attachment.
+2. Run `graphify update .` after the pipeline module lands; confirm symbol coverage.
 3. GitHub MCP is authenticated (GitHub CLI token); refresh the token file after rotation.
 
 ## Relevant skill IDs
