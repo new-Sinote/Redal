@@ -1,0 +1,24 @@
+Redal
+Copyright (C) 2026 Redal contributors
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation; either version 2 of the License, or (at your
+option) any later version. See the LICENSE file for the full text.
+
+Attribution
+-----------
+Redal's capture, encode, and mux pipeline is an original Rust
+implementation built on documented Windows APIs (Windows Graphics
+Capture, D3D11, Media Foundation, WASAPI).
+
+Redal's product logic — settings model, game catalogue, process
+detection behaviour, highlight adapters, session/clip data model,
+storage quota policy, and Discord export behaviour — is ported from
+WatchDog (https://github.com/thrtn70/WatchDog), a GPL-2.0 project,
+with changes and fixes applied during the port. WatchDog uses
+libobs/OBS; Redal does not include or link libobs.
+
+WatchDog is Copyright (C) its contributors and is distributed under
+the GNU General Public License v2. Redal is a derivative work of
+WatchDog's product logic and is therefore distributed under GPL-2.0.

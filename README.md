@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="#roadmap"><img src="https://img.shields.io/badge/status-pre--development-orange?style=flat-square" alt="Status: pre-development"></a>
-  <a href="#licensing"><img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0%20(planned)-blue?style=flat-square" alt="License: MIT or Apache-2.0 (planned)"></a>
+  <a href="#roadmap"><img src="https://img.shields.io/badge/status-in--development-orange?style=flat-square" alt="Status: in development"></a>
+  <a href="#licensing"><img src="https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square" alt="License: GPL-2.0"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/platform-Windows%2011%20tested-0078D6?style=flat-square" alt="Platform: Windows 11 tested"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/language-Rust-orange?style=flat-square" alt="Rust"></a>
   <a href="#privacy-and-security"><img src="https://img.shields.io/badge/telemetry-none-1ed760?style=flat-square" alt="No telemetry"></a>
@@ -21,13 +21,13 @@
   <sub>Free to use · Open source · No telemetry · No cloud · Windows</sub>
 </p>
 
-> **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This README describes what is being built and the rules it is being built by. Nothing below is a shipped feature unless it says so.
+> **Status: in development.** Steps 0–3 are implemented and measured (zero-copy GPU encode, GOP ring buffer, hotkey save, tray, single instance). Audio, game detection, library and UI are not built yet. Nothing below is a shipped feature unless it says so.
 
 ---
 
 ## What is Redal?
 
-Redal is an independent, lightweight Windows game clipper. It keeps a rolling buffer of recent gameplay in memory, already captured and already encoded, and saves the last few seconds to an MP4 when you press a hotkey.
+Redal is a lightweight Windows game clipper. Its media pipeline (capture → GPU convert → hardware encode → ring buffer → MP4) is an original Rust implementation on documented Windows APIs; its product logic (settings, game catalogue, detection, sessions, sharing) is ported from [WatchDog](https://github.com/thrtn70/WatchDog) (GPL-2.0) with fixes — see `NOTICE` and ADR-0003 in the vault. It keeps a rolling buffer of recent gameplay in memory, already captured and already encoded, and saves the last few seconds to an MP4 when you press a hotkey.
 
 Every clipper on Windows encodes with the same GPU hardware. The difference between a good one and a heavy one is not a clever trick. It is architecture and discipline:
 
@@ -46,19 +46,19 @@ No injected overlay. No kernel driver. No account. No background upload. Just yo
 - **External capture only:** Windows Graphics Capture, with Desktop Duplication as a fallback. Nothing is injected into games.
 - **Bounded memory:** bitrate times buffer length, plus a documented overhead, verified in long sessions.
 - **Evidence over adjectives:** every performance or compatibility claim is labeled and measured, not asserted.
-- **Open source:** permissive licensing, permissive dependencies.
+- **Open source:** GPL-2.0. A port of WatchDog's product logic (see `NOTICE`); dependencies stay permissive by preference.
 
 ## Planned features
 
 | Feature | Description | Status |
 | --- | --- | --- |
-| Replay buffer | Rolling, GOP-aligned buffer of encoded packets | Planned |
-| Hotkey saving | Global hotkey saves the last N seconds to MP4 | Planned |
-| Hardware encoding | NVENC, AMF or Quick Sync via Media Foundation, chosen at runtime | Planned |
+| Replay buffer | Rolling, GOP-aligned buffer of encoded packets | **Implemented (Step 3)** |
+| Hotkey saving | Global hotkey saves the last N seconds to MP4 | **Implemented (Step 3)** |
+| Hardware encoding | NVENC, AMF or Quick Sync via Media Foundation, chosen at runtime | **Implemented (Steps 1–2, NVIDIA verified)** |
 | Multi-track audio | System, per-game and microphone audio on one clock | Planned |
 | Game detection | Cheap and event-driven; idle when nothing runs | Planned |
 | Recovery | Survives resolution changes, device loss and driver resets | Planned |
-| System tray | Always-on recorder with a tiny footprint | Planned |
+| System tray | Always-on recorder with a tiny footprint | **Implemented (Step 3)** |
 | Local library | On-demand window for browsing and trimming clips | Planned |
 | Lossless trim | Keyframe-based stream-copy cuts | Planned |
 | Discord export | Size-fit export for sharing | Planned |
@@ -69,7 +69,7 @@ No injected overlay. No kernel driver. No account. No background upload. Just yo
 
 Redal is designed around a simple idea: a clipper should cost almost nothing while you play.
 
-**No benchmark results exist yet.** The first measurements will come from the benchmark harness built alongside the capture-to-MP4 prototype. When they exist, they will be published with the method, the raw data and the hardware used.
+**Step 3 measured (Verified, 2026-12-11, release build, RTX 5070):** a 30-minute 1080p60 recording session cost **3.18 % of one CPU core** (it records unconditionally; event-gated idle is Step 5), 8.0 % GPU encoder, 131 MB working set steady, and saves took ~50 ms internal / ~104 ms wall for a 30 s clip. Full tables, method and raw logs are in `docs/ai/STEP-3-GATE-REPORT.md`. The PresentMon comparison against other clippers is Step 6 and has not been run yet.
 
 The headline metric is the **1%-low FPS difference** against other clippers, measured with PresentMon. Idle RAM and CPU, save latency and long-session stability are tracked alongside it.
 
@@ -77,8 +77,8 @@ The headline metric is the **1%-low FPS difference** against other clippers, mea
 | --- | --- | --- | --- |
 | Average FPS delta | Not yet measured | Not yet measured | Not yet measured |
 | 1%-low FPS delta | Not yet measured | Not yet measured | Not yet measured |
-| Idle RAM / CPU | Not yet measured | Not yet measured | Not yet measured |
-| Save latency | Not yet measured | n/a | n/a |
+| Idle RAM / CPU | 3.18 % of one core while recording unconditionally (Step 3, Verified); event-gated idle not built yet | Not yet measured | Not yet measured |
+| Save latency | ~104 ms wall mean for a 30 s clip (Step 3, Verified) | n/a | n/a |
 
 Targets are set after a baseline exists, not before. Numbers from other projects' blog posts are not benchmarks, and they will not be quoted here as if they were.
 
@@ -176,7 +176,7 @@ Each step ends with a gate. The next step does not begin until the previous one 
 No. It is independent and unaffiliated.
 
 **Can I use it right now?**
-No. It is pre-development and there is nothing to download yet.
+Not as a product: there is nothing to download yet. Steps 0–3 exist in the repository (probe crate: record, save, encoders, zero-copy) and can be built from source; audio, game detection and the UI do not exist yet.
 
 **Is it safe to use with VALORANT or other anti-cheat games?**
 Unknown. It is designed to be external-only, but it has not been tested with any anti-cheat system. See [Anti-cheat and compatibility](#anti-cheat-and-compatibility).
@@ -211,7 +211,15 @@ A claim without a label is not a fact.
 
 ## Building from source
 
-There is nothing to build yet. Prerequisites, build commands and benchmark instructions will be documented here as the recorder takes shape. The project will target the stable Rust toolchain on `x86_64-pc-windows-msvc`, with the Visual Studio C++ Build Tools and the Windows SDK.
+The probe crate builds with the stable Rust toolchain on `x86_64-pc-windows-msvc` (Visual Studio C++ Build Tools and the Windows SDK required):
+
+```powershell
+cargo build --release -p probe
+cargo nextest run --workspace
+.\target\release\probe.exe record --monitor   # Ctrl+Alt+C saves a clip
+```
+
+FFmpeg/ffprobe are development and verification tools only; they are never needed at runtime.
 
 ## Repository structure
 
@@ -243,7 +251,7 @@ Contribution guidelines will be added once there is code to contribute to.
 
 ## Licensing
 
-Redal's original code is intended to be permissively licensed (MIT or Apache-2.0 is the planned default; not yet finalized). Dependencies are restricted to permissive licenses. GPL components and FFmpeg as a runtime dependency are excluded by policy.
+Redal is licensed under the **GNU General Public License v2** (see `LICENSE`). Redal's product logic is ported from [WatchDog](https://github.com/thrtn70/WatchDog) (GPL-2.0) with fixes; the media pipeline is an original Rust implementation. See `NOTICE` for attribution and ADR-0003 (in `vault/10-Architecture/ADRs/`) for the decision record. Dependencies stay permissive by preference (`cargo deny` enforces the list in `deny.toml`); FFmpeg as a runtime dependency remains excluded by policy.
 
 ---
 
