@@ -1,4 +1,4 @@
-# RustyMedal
+# Redal
 
 **Your clips. Your hardware. Less overhead.**
 A lightweight, native Windows game clipper built with Rust and the GPU's hardware encoder.
@@ -9,15 +9,15 @@ A lightweight, native Windows game clipper built with Rust and the GPU's hardwar
 [![Rust](https://img.shields.io/badge/language-Rust-orange?style=flat-square)](https://www.rust-lang.org/)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-1ed760?style=flat-square)](#privacy-and-security)
 
-Free to use · Open source · No telemetry · No cloud · Windows
+Free to use ┬╖ Open source ┬╖ No telemetry ┬╖ No cloud ┬╖ Windows
 
 > **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This README describes what is being built and the rules it is being built by. Nothing below is a shipped feature unless it says so.
 
 ---
 
-## What is RustyMedal?
+## What is Redal?
 
-RustyMedal is an independent, lightweight Windows game clipper. It keeps a rolling buffer of recent gameplay in memory, already captured and already encoded, and saves the last few seconds to an MP4 when you press a hotkey.
+Redal is an independent, lightweight Windows game clipper. It keeps a rolling buffer of recent gameplay in memory, already captured and already encoded, and saves the last few seconds to an MP4 when you press a hotkey.
 
 Every clipper on Windows encodes with the same GPU hardware. The difference between a good one and a heavy one is not a clever trick. It is architecture and discipline:
 
@@ -57,13 +57,13 @@ No injected overlay. No kernel driver. No account. No background upload. Just yo
 
 ## Performance
 
-RustyMedal is designed around a simple idea: a clipper should cost almost nothing while you play.
+Redal is designed around a simple idea: a clipper should cost almost nothing while you play.
 
 **No benchmark results exist yet.** The first measurements will come from the benchmark harness built alongside the capture-to-MP4 prototype. When they exist, they will be published with the method, the raw data and the hardware used.
 
 The headline metric is the **1%-low FPS difference** against other clippers, measured with PresentMon. Idle RAM and CPU, save latency and long-session stability are tracked alongside it.
 
-| Measurement | RustyMedal | Medal | NVIDIA ShadowPlay |
+| Measurement | Redal | Medal | NVIDIA ShadowPlay |
 | --- | --- | --- | --- |
 | Average FPS delta | Not yet measured | Not yet measured | Not yet measured |
 | 1%-low FPS delta | Not yet measured | Not yet measured | Not yet measured |
@@ -74,7 +74,7 @@ Targets are set after a baseline exists, not before. Numbers from other projects
 
 ## Installation
 
-RustyMedal has no releases yet. When it does, this section will cover downloading the installer from GitHub Releases, per-user installation, uninstalling, and verifying the installer's SHA-256 checksum.
+Redal has no releases yet. When it does, this section will cover downloading the installer from GitHub Releases, per-user installation, uninstalling, and verifying the installer's SHA-256 checksum.
 
 ### Windows SmartScreen
 
@@ -92,7 +92,7 @@ AMD and Intel encoders, hybrid-GPU laptops, HDR content and Windows 10 are all *
 
 ## How it works
 
-RustyMedal uses a native Rust pipeline built on documented Windows APIs.
+Redal uses a native Rust pipeline built on documented Windows APIs.
 
 ```mermaid
 flowchart TD
@@ -122,25 +122,25 @@ The end state is two processes: a small always-on recorder that costs almost not
 
 ## Privacy and security
 
-- **No telemetry:** RustyMedal will not add analytics or usage tracking.
+- **No telemetry:** Redal will not add analytics or usage tracking.
 - **No account, no cloud:** clips are files on your disk.
 - **No injection:** nothing is injected into or hooked into other processes, and there is no overlay DLL.
 - **No kernel driver.**
-- **No game-memory access:** RustyMedal does not read or write another process's memory.
+- **No game-memory access:** Redal does not read or write another process's memory.
 - **No screen reading:** automatic clips use only official, documented game feeds, never OCR.
 - **No FFmpeg at runtime:** FFmpeg and ffprobe are development and verification tools only.
 
 ### Anti-cheat and compatibility
 
-RustyMedal is designed to be as safe as an external capture tool can be: it uses documented Windows APIs, injects nothing, reads no game memory and installs no driver.
+Redal is designed to be as safe as an external capture tool can be: it uses documented Windows APIs, injects nothing, reads no game memory and installs no driver.
 
-That is a design intention, **not a compatibility guarantee**. It has **not been tested against any anti-cheat system**. Anti-cheat software may restrict or block third-party tools in ways that cannot be predicted from the outside, and some games may produce black frames or block capture entirely. Compatibility results will be published per game as they are tested, including failures. If you use RustyMedal with an anti-cheat-protected game, you do so at your own risk until that game is listed as tested.
+That is a design intention, **not a compatibility guarantee**. It has **not been tested against any anti-cheat system**. Anti-cheat software may restrict or block third-party tools in ways that cannot be predicted from the outside, and some games may produce black frames or block capture entirely. Compatibility results will be published per game as they are tested, including failures. If you use Redal with an anti-cheat-protected game, you do so at your own risk until that game is listed as tested.
 
 ## Medal compatibility
 
-RustyMedal is an independent project. It is not affiliated with, endorsed by, or built from the code of Medal, and it does not use Medal's name, logo or artwork.
+Redal is an independent project. It is not affiliated with, endorsed by, or built from the code of Medal, and it does not use Medal's name, logo or artwork.
 
-The planned integration is the supported one: RustyMedal writes clips into a folder that Medal can import from, so an existing Medal library keeps working. Imported clips may lose Medal-specific metadata such as game tagging. Direct upload through unofficial interfaces is not part of the initial scope and, if ever added, would be optional and off by default.
+The planned integration is the supported one: Redal writes clips into a folder that Medal can import from, so an existing Medal library keeps working. Imported clips may lose Medal-specific metadata such as game tagging. Direct upload through unofficial interfaces is not part of the initial scope and, if ever added, would be optional and off by default.
 
 ## Roadmap
 
@@ -154,7 +154,7 @@ Each step ends with a gate. The next step does not begin until the previous one 
 | 3 | **Ring buffer, hotkey, save** | Clips always start on a keyframe; memory stays within its bound over a long session. |
 | 4 | **Audio** | System, game and microphone audio stay in sync across long sessions and resolution changes. |
 | 5 | **Game detection and recovery** | Idle when nothing runs; survives resolution changes and device loss. |
-| 6 | **Performance gate** | No clipper vs. RustyMedal vs. other clippers, CPU-limited and GPU-bound scenes. No other feature is added until this is reviewed. |
+| 6 | **Performance gate** | No clipper vs. Redal vs. other clippers, CPU-limited and GPU-bound scenes. No other feature is added until this is reviewed. |
 | 7 | **Service/UI split, library and trimming** | Closing the UI frees its memory and leaves the recorder unaffected. |
 | 8 | **Medal handoff** | Folder-based import tested and documented. |
 | 9 | **Automatic clips** | Official game feeds for supported games, with no added idle cost. |
@@ -162,7 +162,7 @@ Each step ends with a gate. The next step does not begin until the previous one 
 
 ## Frequently asked questions
 
-**Is RustyMedal an official Medal product?**
+**Is Redal an official Medal product?**
 No. It is independent and unaffiliated.
 
 **Can I use it right now?**
@@ -181,7 +181,7 @@ That is the plan, through Media Foundation's vendor-neutral encoder path, but it
 Planned (1903 or later), but untested.
 
 **Will it work on macOS or Linux?**
-No. RustyMedal targets Windows.
+No. Redal targets Windows.
 
 **Does it collect my data?**
 No telemetry or analytics will be added.
@@ -208,17 +208,17 @@ There is nothing to build yet. Prerequisites, build commands and benchmark instr
 Planned layout. This will change as the project grows, and crates are added only when a boundary has proven itself.
 
 ```
-RustyMedal/
-├── apps/
-│   └── rustymedal/        # the recorder (single process at first)
-├── crates/
-│   ├── probe/             # feasibility probes
-│   └── core/              # capture, encode, buffer, mux
-├── bench/                 # benchmark scripts and raw results
-├── docs/                  # design notes, decisions, test reports
-├── LICENSE
-├── CONTRIBUTING.md
-└── README.md
+Redal/
+Γö£ΓöÇΓöÇ apps/
+Γöé   ΓööΓöÇΓöÇ Redal/        # the recorder (single process at first)
+Γö£ΓöÇΓöÇ crates/
+Γöé   Γö£ΓöÇΓöÇ probe/             # feasibility probes
+Γöé   ΓööΓöÇΓöÇ core/              # capture, encode, buffer, mux
+Γö£ΓöÇΓöÇ bench/                 # benchmark scripts and raw results
+Γö£ΓöÇΓöÇ docs/                  # design notes, decisions, test reports
+Γö£ΓöÇΓöÇ LICENSE
+Γö£ΓöÇΓöÇ CONTRIBUTING.md
+ΓööΓöÇΓöÇ README.md
 ```
 
 ## Contributing
@@ -233,10 +233,10 @@ Contribution guidelines will be added once there is code to contribute to.
 
 ## Licensing
 
-RustyMedal's original code is intended to be permissively licensed (MIT or Apache-2.0 is the planned default; not yet finalized). Dependencies are restricted to permissive licenses. GPL components and FFmpeg as a runtime dependency are excluded by policy.
+Redal's original code is intended to be permissively licensed (MIT or Apache-2.0 is the planned default; not yet finalized). Dependencies are restricted to permissive licenses. GPL components and FFmpeg as a runtime dependency are excluded by policy.
 
 ---
 
 **Built with Rust. Made for Windows. Measured, not marketed.**
 
-[GitHub Repository](https://github.com/new-Sinote/RustyMedal) · [Releases](https://github.com/new-Sinote/RustyMedal/releases) · [Report an Issue](https://github.com/new-Sinote/RustyMedal/issues)
+[GitHub Repository](https://github.com/new-Sinote/Redal) ┬╖ [Releases](https://github.com/new-Sinote/Redal/releases) ┬╖ [Report an Issue](https://github.com/new-Sinote/Redal/issues)
