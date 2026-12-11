@@ -76,6 +76,12 @@ fn audio_thread(origin_100ns: i64, stop: Arc<AtomicBool>) -> Result<()> {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        if let Ok(id) = device.GetId() {
+            eprintln!("flashsrc: render endpoint {}", unsafe {
+                id.to_string().unwrap_or_default()
+            });
+            CoTaskMemFree(Some(id.0 as *const _));
+        }
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let mix = client.GetMixFormat()?;
         let is_float = (*mix).wFormatTag == 3
@@ -102,11 +108,11 @@ fn audio_thread(origin_100ns: i64, stop: Arc<AtomicBool>) -> Result<()> {
         client.Start()?;
         let buffer_frames = client.GetBufferSize()?;
         let latency_100ns = client.GetStreamLatency().unwrap_or(0);
+        eprintln!(
+            "flashsrc: rate={rate} buffer_frames={buffer_frames} stream_latency={:.1}ms",
+            latency_100ns as f64 / 10_000.0
+        );
         let frame_100ns = 10_000_000f64 / rate as f64;
-        // Emission time of the next sample we write: now + queued audio + device latency.
-        let mut next_t = qpc_100ns() + latency_100ns + (buffer_frames as f64 * frame_100ns) as i64;
-        // Prime one full buffer of silence so next_t stays ahead of the DAC.
-        let mut primed = false;
         while !stop.load(Ordering::SeqCst) {
             WaitForSingleObject(event, 100);
             loop {
@@ -115,11 +121,16 @@ fn audio_thread(origin_100ns: i64, stop: Arc<AtomicBool>) -> Result<()> {
                 if available == 0 {
                     break;
                 }
+                // Re-anchor per packet: the next sample written is emitted after the
+                // currently queued audio plus the device latency. Accumulating a
+                // free-running timeline instead drifted by the device-clock skew.
+                let packet_start_t =
+                    qpc_100ns() + latency_100ns + (padding as f64 * frame_100ns) as i64;
                 let data = render.GetBuffer(available)?;
                 let bytes_per_sample = (bits as usize / 8).max(1);
                 let frame_bytes = bytes_per_sample * channels;
                 for frame in 0..available as i64 {
-                    let t = next_t + (frame as f64 * frame_100ns) as i64;
+                    let t = packet_start_t + (frame as f64 * frame_100ns) as i64;
                     let value = if in_flash(t, origin_100ns) {
                         sine_at(t)
                     } else {
@@ -140,10 +151,7 @@ fn audio_thread(origin_100ns: i64, stop: Arc<AtomicBool>) -> Result<()> {
                     }
                 }
                 render.ReleaseBuffer(available, 0)?;
-                next_t += (available as f64 * frame_100ns) as i64;
-                primed = true;
             }
-            let _ = primed;
         }
         let _ = client.Stop();
         windows::Win32::Foundation::CloseHandle(event).ok();

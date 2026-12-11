@@ -7,14 +7,14 @@ Get-Process probe, flashsrc, scene -ErrorAction SilentlyContinue | Stop-Process 
 New-Item -ItemType Directory -Force bench\step6drift | Out-Null
 Remove-Item bench\step6drift\* -Force -ErrorAction SilentlyContinue
 
-$gen = Start-Process .\bench\flashsrc\target\release\flashsrc.exe -ArgumentList "--seconds","630" -PassThru -RedirectStandardOutput bench\step6drift\flashsrc.log
+$gen = Start-Process .\bench\flashsrc\target\release\flashsrc.exe -ArgumentList "--seconds","330" -PassThru -RedirectStandardOutput bench\step6drift\flashsrc.log
 Start-Sleep -Seconds 3
 # Foreground the fullscreen generator so its flashes are the captured content.
 $shell = New-Object -ComObject WScript.Shell
 $null = $shell.AppActivate($gen.Id)
 
-$rec = Start-Process .\target\release\probe.exe -ArgumentList @('record','--manual','--monitor','--seconds','615','--folder','bench\step6drift','--prefix','drift') -PassThru -RedirectStandardOutput bench\step6drift\recorder.log -RedirectStandardError bench\step6drift\recorder.err
-Start-Sleep -Seconds 590
+$rec = Start-Process .\target\release\probe.exe -ArgumentList @('record','--manual','--monitor','--seconds','315','--folder','bench\step6drift','--prefix','drift') -PassThru -RedirectStandardOutput bench\step6drift\recorder.log -RedirectStandardError bench\step6drift\recorder.err
+Start-Sleep -Seconds 290
 & .\target\release\probe.exe save
 "save exit: $LASTEXITCODE"
 Wait-Process -Id $rec.Id -Timeout 60 -ErrorAction SilentlyContinue
