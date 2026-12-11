@@ -1,109 +1,153 @@
 # RustyMedal
 
-**A lightweight, Windows-native game clipper written in Rust.**
+**Your clips. Your hardware. Less overhead.**
+A lightweight, native Windows game clipper built with Rust and the GPU's hardware encoder.
 
-RustyMedal keeps a rolling buffer of recent gameplay in memory and saves the last few seconds to an MP4 when you press a hotkey. It is built around one idea: the GPU's hardware encoder does the heavy lifting, so everything else should stay out of the way.
+[![Status: pre-development](https://img.shields.io/badge/status-pre--development-orange?style=flat-square)](#roadmap)
+[![License: MIT or Apache-2.0 (planned)](https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0%20(planned)-blue?style=flat-square)](#licensing)
+[![Platform: Windows 11 tested](https://img.shields.io/badge/platform-Windows%2011%20tested-0078D6?style=flat-square)](#requirements)
+[![Rust](https://img.shields.io/badge/language-Rust-orange?style=flat-square)](https://www.rust-lang.org/)
+[![No telemetry](https://img.shields.io/badge/telemetry-none-1ed760?style=flat-square)](#privacy-and-security)
 
-> **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This document describes what is being built and the rules it is being built by. Nothing below should be read as a shipped feature.
+Free to use · Open source · No telemetry · No cloud · Windows
 
----
-
-## Contents
-
-- [Goals](#goals)
-- [How it works](#how-it-works)
-- [Design rules](#design-rules)
-- [What RustyMedal will not do](#what-rustymedal-will-not-do)
-- [Anti-cheat and compatibility](#anti-cheat-and-compatibility)
-- [Requirements](#requirements)
-- [Roadmap](#roadmap)
-- [Medal compatibility](#medal-compatibility)
-- [How claims are labeled](#how-claims-are-labeled)
-- [Contributing](#contributing)
-- [License](#license)
-- [Building](#building)
+> **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This README describes what is being built and the rules it is being built by. Nothing below is a shipped feature unless it says so.
 
 ---
 
-## Goals
+## What is RustyMedal?
 
-In priority order:
+RustyMedal is an independent, lightweight Windows game clipper. It keeps a rolling buffer of recent gameplay in memory, already captured and already encoded, and saves the last few seconds to an MP4 when you press a hotkey.
 
-1. **Low performance impact.** The headline metric is the **1%-low FPS difference** against other clippers, measured with PresentMon rather than asserted. Idle footprint (RAM, CPU wakeups) and save latency are tracked alongside it.
-2. **Reliability.** A clip that fails to save costs more than any frame rate gained.
-3. **Compatibility.** Work with the games and hardware people actually use, and say clearly where it does not.
-4. **Convenience.** Hotkey saving first, then a local library, lossless trimming, and optional automatic clips from official game feeds.
+Every clipper on Windows encodes with the same GPU hardware. The difference between a good one and a heavy one is not a clever trick. It is architecture and discipline:
 
-Every Windows clipper encodes with the same GPU hardware. The difference between a good one and a heavy one is architecture and discipline, not a clever trick, and that is what this project tries to get right.
+- Frames stay on the GPU from capture to encoder, with no copies to system memory on the hot path.
+- The buffer holds encoded packets, so saving a clip is a copy plus muxing, never a re-encode.
+- The process does nothing when no game is running: no polling loops, no idle timers.
+- Memory is bounded by design, not by hope.
 
-## How it works
+No injected overlay. No kernel driver. No account. No background upload. Just your gameplay on your disk.
 
-```
- Game / desktop
-      |
-      v
- Windows Graphics Capture  --fallback-->  DXGI Desktop Duplication
-      |   (GPU texture, BGRA8)
-      v
- D3D11 video processor  ->  NV12 texture        (same device, no CPU copy)
-      |
-      v
- Media Foundation hardware encoder (NVENC / AMF / Quick Sync via MFT)
-      |   (encoded packets, QPC-based timestamps)
-      v
- GOP-aligned ring buffer  ->  bounded by bytes, packets and duration
-      |
-      v  hotkey
- MP4 muxer (in-process, stream copy)  ->  clip on disk
-```
+## Highlights
 
-- **Video** stays on the GPU from capture to encoder. There are no copies to system memory on the hot path.
-- **The buffer holds encoded packets**, so saving a clip is a copy plus muxing, never a re-encode. Clips always start on a keyframe.
-- **Audio** is captured with WASAPI loopback (with per-process game audio where the Windows build supports it, and an optional microphone track), encoded to AAC, and placed on the same QPC timeline as the video so the two do not drift.
-- **Architecture:** the end state is two processes, a small always-on recorder and a separate UI that only runs when opened. The first implementation is a single process, split only once the recording path is proven.
+- **Lightweight by design:** hardware encoding through the Windows Media Foundation stack, with no FFmpeg at runtime.
+- **Instant saves:** clips are muxed from already-encoded packets and always start on a keyframe.
+- **Idle means idle:** nothing runs when no game is running.
+- **External capture only:** Windows Graphics Capture, with Desktop Duplication as a fallback. Nothing is injected into games.
+- **Bounded memory:** bitrate times buffer length, plus a documented overhead, verified in long sessions.
+- **Evidence over adjectives:** every performance or compatibility claim is labeled and measured, not asserted.
+- **Open source:** permissive licensing, permissive dependencies.
 
-## Design rules
+## Planned features
 
-- **Idle means idle.** No polling loops or idle timers when no game is running.
-- **Memory is bounded by design:** bitrate x buffer length, plus a documented overhead, tracked in long-session tests.
-- **Hardware encoding first.** The encoder is chosen by enumeration at runtime and never hardcoded to a vendor. Any software fallback is capped, clearly warned about, and never the default.
-- **Saves stay off the hot path.** Muxing runs on a low-priority thread, and a save is refused rather than risking a crash if memory is low.
-- **One clock.** Video and every audio source share a single QPC timeline.
-- **Recover, don't crash.** Resolution changes, device loss and driver resets rebuild capture, and the user is told when the buffer was emptied.
-- **Measure, don't assume.** Performance targets are set after a baseline exists, not before.
+| Feature | Description | Status |
+| --- | --- | --- |
+| Replay buffer | Rolling, GOP-aligned buffer of encoded packets | Planned |
+| Hotkey saving | Global hotkey saves the last N seconds to MP4 | Planned |
+| Hardware encoding | NVENC, AMF or Quick Sync via Media Foundation, chosen at runtime | Planned |
+| Multi-track audio | System, per-game and microphone audio on one clock | Planned |
+| Game detection | Cheap and event-driven; idle when nothing runs | Planned |
+| Recovery | Survives resolution changes, device loss and driver resets | Planned |
+| System tray | Always-on recorder with a tiny footprint | Planned |
+| Local library | On-demand window for browsing and trimming clips | Planned |
+| Lossless trim | Keyframe-based stream-copy cuts | Planned |
+| Discord export | Size-fit export for sharing | Planned |
+| Medal handoff | Save into a folder Medal imports from | Planned |
+| Automatic clips | Official game feeds for supported games only | Planned |
 
-## What RustyMedal will not do
+## Performance
 
-- **No injection, hooks or overlay DLLs** in other processes. Capture is external, through Windows Graphics Capture or Desktop Duplication. This is a safety rule, not a preference.
-- **No kernel driver.**
-- **No screen reading or OCR** for automatic clips. Automatic clips use only official, documented game feeds, and only for games that provide one.
-- **No FFmpeg at runtime.** FFmpeg and ffprobe are development and verification tools only.
-- **No cloud requirement.** Clips are files on your disk. There is no account, telemetry or background upload.
+RustyMedal is designed around a simple idea: a clipper should cost almost nothing while you play.
 
-## Anti-cheat and compatibility
+**No benchmark results exist yet.** The first measurements will come from the benchmark harness built alongside the capture-to-MP4 prototype. When they exist, they will be published with the method, the raw data and the hardware used.
 
-RustyMedal is designed to be as safe as an external capture tool can be: it uses documented Windows APIs, injects nothing, reads no game memory, and installs no driver.
+The headline metric is the **1%-low FPS difference** against other clippers, measured with PresentMon. Idle RAM and CPU, save latency and long-session stability are tracked alongside it.
 
-That is a design intention, **not a compatibility guarantee**. It has not been tested against any anti-cheat system. Anti-cheat software may restrict or block third-party tools in ways that cannot be predicted from the outside, and some games may produce black frames or block capture entirely. Compatibility results will be published per game as they are tested, including failures.
+| Measurement | RustyMedal | Medal | NVIDIA ShadowPlay |
+| --- | --- | --- | --- |
+| Average FPS delta | Not yet measured | Not yet measured | Not yet measured |
+| 1%-low FPS delta | Not yet measured | Not yet measured | Not yet measured |
+| Idle RAM / CPU | Not yet measured | Not yet measured | Not yet measured |
+| Save latency | Not yet measured | n/a | n/a |
 
-If you use RustyMedal with an anti-cheat-protected game, you do so at your own risk until that game is listed as tested.
+Targets are set after a baseline exists, not before. Numbers from other projects' blog posts are not benchmarks, and they will not be quoted here as if they were.
+
+## Installation
+
+RustyMedal has no releases yet. When it does, this section will cover downloading the installer from GitHub Releases, per-user installation, uninstalling, and verifying the installer's SHA-256 checksum.
+
+### Windows SmartScreen
+
+Early releases will be unsigned, because code-signing certificates cost money and this project is free. Windows SmartScreen will likely show an "unknown publisher" warning. This section will explain how to verify the installer before you run it.
 
 ## Requirements
 
 | | |
-|---|---|
+| --- | --- |
 | **OS** | Windows 11 (tested). Windows 10 1903 or later is the planned minimum and is currently **untested**. |
-| **GPU** | A hardware H.264 encoder: NVIDIA NVENC, AMD AMF or Intel Quick Sync, exposed through the Windows Media Foundation stack. |
+| **GPU** | A hardware H.264 encoder: NVIDIA NVENC, AMD AMF or Intel Quick Sync. |
 | **Tested on** | One machine so far: Windows 11, NVIDIA RTX 5070, no integrated GPU. |
 
-AMD and Intel encoders, hybrid-GPU laptops, HDR content and Windows 10 are all **untested**. They will be labeled that way until someone verifies them. Testers on other hardware are welcome once a prototype exists.
+AMD and Intel encoders, hybrid-GPU laptops, HDR content and Windows 10 are all **untested** and will be labeled that way until someone verifies them. Testers on other hardware will be welcome once a prototype exists.
+
+## How it works
+
+RustyMedal uses a native Rust pipeline built on documented Windows APIs.
+
+```mermaid
+flowchart TD
+    A["Game / desktop"] --> B["Windows Graphics Capture"]
+    A -. fallback .-> C["DXGI Desktop Duplication"]
+    B --> D["GPU texture (BGRA8)"]
+    C --> D
+    D --> E["D3D11 video processor: BGRA to NV12 (same device, no CPU copy)"]
+    E --> F["Media Foundation hardware encoder (NVENC / AMF / Quick Sync)"]
+    F --> G["GOP-aligned ring buffer: bounded by bytes, packets and duration"]
+    H["Audio: WASAPI loopback + optional microphone"] --> I["AAC encode, shared QPC timeline"]
+    I --> G
+    G -- hotkey --> J["In-process MP4 muxer (stream copy)"]
+    J --> K["Clip on disk"]
+```
+
+The end state is two processes: a small always-on recorder that costs almost nothing while idle, and a separate UI that only runs when you open it. The first implementation is a single process, split only once the recording path is proven.
+
+### Design rules
+
+- **Idle means idle:** no polling loops or idle timers when no game is running.
+- **Hardware encoding first:** the encoder is chosen by enumeration at runtime and never hardcoded to a vendor. Any software fallback is capped, clearly warned about and never the default.
+- **Saves stay off the hot path:** muxing runs on a low-priority thread, and a save is refused rather than risking a crash if memory is low.
+- **One clock:** video and every audio source share a single QPC timeline.
+- **Recover, don't crash:** resolution changes, device loss and driver resets rebuild capture, and the user is told when the buffer was emptied.
+- **Measure, don't assume:** performance targets come from a measured baseline.
+
+## Privacy and security
+
+- **No telemetry:** RustyMedal will not add analytics or usage tracking.
+- **No account, no cloud:** clips are files on your disk.
+- **No injection:** nothing is injected into or hooked into other processes, and there is no overlay DLL.
+- **No kernel driver.**
+- **No game-memory access:** RustyMedal does not read or write another process's memory.
+- **No screen reading:** automatic clips use only official, documented game feeds, never OCR.
+- **No FFmpeg at runtime:** FFmpeg and ffprobe are development and verification tools only.
+
+### Anti-cheat and compatibility
+
+RustyMedal is designed to be as safe as an external capture tool can be: it uses documented Windows APIs, injects nothing, reads no game memory and installs no driver.
+
+That is a design intention, **not a compatibility guarantee**. It has **not been tested against any anti-cheat system**. Anti-cheat software may restrict or block third-party tools in ways that cannot be predicted from the outside, and some games may produce black frames or block capture entirely. Compatibility results will be published per game as they are tested, including failures. If you use RustyMedal with an anti-cheat-protected game, you do so at your own risk until that game is listed as tested.
+
+## Medal compatibility
+
+RustyMedal is an independent project. It is not affiliated with, endorsed by, or built from the code of Medal, and it does not use Medal's name, logo or artwork.
+
+The planned integration is the supported one: RustyMedal writes clips into a folder that Medal can import from, so an existing Medal library keeps working. Imported clips may lose Medal-specific metadata such as game tagging. Direct upload through unofficial interfaces is not part of the initial scope and, if ever added, would be optional and off by default.
 
 ## Roadmap
 
-Each step ends with a gate: the next step does not begin until the previous one meets its exit criteria.
+Each step ends with a gate. The next step does not begin until the previous one meets its exit criteria.
 
 | # | Step | Gate |
-|---|---|---|
+| --- | --- | --- |
 | 0 | **Repository setup** | Version control, workspace skeleton and license policy in place. |
 | 1 | **Feasibility probes** | Hardware encoder enumerated, monitor captured, candidate MP4 muxer verified. |
 | 2 | **Capture-to-MP4 spike** | 1080p60 capture, GPU conversion, hardware encode, playable file, plus the benchmark harness. |
@@ -116,13 +160,34 @@ Each step ends with a gate: the next step does not begin until the previous one 
 | 9 | **Automatic clips** | Official game feeds for supported games, with no added idle cost. |
 | 10 | **Release** | Public builds with published benchmark method and results. |
 
-Releases will initially be unsigned, so Windows SmartScreen will show a warning. This will be documented clearly.
+## Frequently asked questions
 
-## Medal compatibility
+**Is RustyMedal an official Medal product?**
+No. It is independent and unaffiliated.
 
-RustyMedal is an independent project. It is not affiliated with, endorsed by, or built from the code of Medal, and it does not use Medal's name, logo or artwork.
+**Can I use it right now?**
+No. It is pre-development and there is nothing to download yet.
 
-The planned integration is the supported one: RustyMedal writes clips into a folder that Medal can import from, so an existing Medal library keeps working. Imported clips may lose Medal-specific metadata such as game tagging. Direct upload through unofficial interfaces is not part of the initial scope and, if ever added, would be optional and off by default.
+**Is it safe to use with VALORANT or other anti-cheat games?**
+Unknown. It is designed to be external-only, but it has not been tested with any anti-cheat system. See [Anti-cheat and compatibility](#anti-cheat-and-compatibility).
+
+**Will it upload to Medal while Medal is closed?**
+Not in the initial scope. The planned integration is a folder that Medal imports from, which needs Medal to run at least briefly.
+
+**Does it support AMD or Intel GPUs?**
+That is the plan, through Media Foundation's vendor-neutral encoder path, but it is untested. Only an NVIDIA GPU has been available so far.
+
+**Does it work on Windows 10?**
+Planned (1903 or later), but untested.
+
+**Will it work on macOS or Linux?**
+No. RustyMedal targets Windows.
+
+**Does it collect my data?**
+No telemetry or analytics will be added.
+
+**Does it use FFmpeg?**
+Not at runtime. FFmpeg is a development and verification tool only.
 
 ## How claims are labeled
 
@@ -132,22 +197,46 @@ Every performance or compatibility claim in this project carries one of three la
 - **Reported:** a third party's own claim, not reproduced here.
 - **Unverified:** plausible, but untested.
 
-A claim without a label is not a fact. Numbers from other projects' blog posts are not benchmarks. Benchmark methods, raw results and the hardware they were run on will be published alongside any performance claim.
+A claim without a label is not a fact.
+
+## Building from source
+
+There is nothing to build yet. Prerequisites, build commands and benchmark instructions will be documented here as the recorder takes shape. The project will target the stable Rust toolchain on `x86_64-pc-windows-msvc`, with the Visual Studio C++ Build Tools and the Windows SDK.
+
+## Repository structure
+
+Planned layout. This will change as the project grows, and crates are added only when a boundary has proven itself.
+
+```
+RustyMedal/
+├── apps/
+│   └── rustymedal/        # the recorder (single process at first)
+├── crates/
+│   ├── probe/             # feasibility probes
+│   └── core/              # capture, encode, buffer, mux
+├── bench/                 # benchmark scripts and raw results
+├── docs/                  # design notes, decisions, test reports
+├── LICENSE
+├── CONTRIBUTING.md
+└── README.md
+```
 
 ## Contributing
 
 The project is at the very start, so the most useful contributions right now are:
 
-- Hardware testers with AMD or Intel GPUs, or Windows 10 machines, once a prototype exists.
-- Review of the design rules and the benchmark protocol.
+- Testers with AMD or Intel GPUs, or Windows 10 machines, once a prototype exists.
+- Review of the design rules and the benchmark method.
 - Reports of capture problems with specific games.
 
 Contribution guidelines will be added once there is code to contribute to.
 
-## License
+## Licensing
 
-Intended to be permissively licensed (MIT OR Apache-2.0 is the planned default; not yet finalized). Dependencies are restricted to permissive licenses. GPL components and FFmpeg as a runtime dependency are excluded by policy.
+RustyMedal's original code is intended to be permissively licensed (MIT or Apache-2.0 is the planned default; not yet finalized). Dependencies are restricted to permissive licenses. GPL components and FFmpeg as a runtime dependency are excluded by policy.
 
-## Building
+---
 
-There is nothing to build yet. Build instructions and measurement results will be documented here as the recorder takes shape.
+**Built with Rust. Made for Windows. Measured, not marketed.**
+
+[GitHub Repository](https://github.com/new-Sinote/RustyMedal) · [Releases](https://github.com/new-Sinote/RustyMedal/releases) · [Report an Issue](https://github.com/new-Sinote/RustyMedal/issues)
