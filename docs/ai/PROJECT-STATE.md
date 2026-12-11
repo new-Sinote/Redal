@@ -5,9 +5,10 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0–3.5 and **Step 4 (audio) are
-implemented** (Step 4: `39047cc` + skew/leak fixes `ea7a6ef`; see
-`docs/ai/STEP-4-GATE-REPORT.md`). **Step 5 awaited — do not start without approval.**
+Build the Redal Windows media clipper in gated steps. Steps 0–3.5, **Step 4 (audio) and
+Step 5 (detection/sessions/recovery/DXGI) are implemented** (`7a5bbff`; per-process
+loopback BLOCKED — activation API fail-fasts, see `docs/ai/STEP-5-GATE-REPORT.md`).
+**Step 6 awaited — do not start without approval.**
 Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
@@ -251,10 +252,10 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Next actions
 
-1. **Await approval for Step 5** (detection + recovery). Do not start it. Step 4 decisions
-   taken: muxide single-track, GOP 1 s, buffer 30 s. Open Step 4 caveat: 10-minute drift
-   <20 ms not cleanly verified end-to-end (playback-chain skew in the test rig; recorder
-   side bounded by unit test + short runs). Evidence: `docs/ai/STEP-4-GATE-REPORT.md`.
+1. **Await approval for Step 6** (performance gate: PresentMon baseline, no clipper vs
+   Redal). Do not start it. Carry-overs: per-process loopback blocked (activation
+   fail-fast, evidence in STEP-5 report); 10-minute drift <20 ms not cleanly verified
+   end-to-end (playback rig skew); residual WS slope decelerating but unproven zero.
 2. After approval: run `graphify update .` so the ring/save/app modules are in the graph.
 3. Keep `bench/sample-session.ps1` and `bench/verify-clips.ps1` as the regression pair for every
    later media change.
