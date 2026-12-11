@@ -4,10 +4,18 @@
 param(
     [ValidateSet('cpu','gpu')][string]$SceneMode = 'cpu',
     [switch]$Exclusive,
-    [int[]]$Configs = @(1,2,3,4),
+    [string]$ConfigsCsv = '1,2,3,4',
     [int]$Passes = 5,
     [int]$Seed = 20261211
 )
+# NOTE: [int[]] parameters bind unreliably via `powershell -File` CLI args (a first
+# Step 6 run collapsed all configs into one pass). Parse from CSV text instead and
+# fail loudly if the result is degenerate.
+$Configs = @($ConfigsCsv -split ',' | ForEach-Object { [int]$_.Trim() })
+if ($Configs.Count -lt 1 -or $Configs | Where-Object { $_ -lt 1 -or $_ -gt 5 }) {
+    throw "bad -ConfigsCsv '$ConfigsCsv' -> [$($Configs -join ',')]"
+}
+Write-Host "step6 harness: scene=$SceneMode exclusive=$Exclusive configs=[$($Configs -join ',')] passes=$Passes seed=$Seed"
 $ErrorActionPreference = 'Continue'
 Set-Location $PSScriptRoot\..
 
