@@ -5,10 +5,11 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0, 1 and **Step 2 are complete**.
-Step 2's gate is **passed (Verified)** on 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an
-NV12 `ID3D11Texture2D` directly, zero-copy, and muxide writes the clip. Evidence:
-`docs/ai/STEP-2-GATE-REPORT.md`. Awaiting approval to start Step 3.
+Build the Redal Windows media clipper in gated steps. Steps 0, 1, 2 and **Step 3 are implemented
+and measured**; Step 3's gate is **awaiting approval**. Step 2's gate passed (Verified) on
+2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
+zero-copy, and muxide writes the clip. Evidence:
+`docs/ai/STEP-2-GATE-REPORT.md` and `docs/ai/STEP-3-GATE-REPORT.md`.
 
 ## Active constraints
 
@@ -54,15 +55,36 @@ NV12 `ID3D11Texture2D` directly, zero-copy, and muxide writes the clip. Evidence
 
 ## Current implementation state
 
-Step 0 and Step 1 complete. One workspace crate, `crates/probe`, with six commands:
-`encoders` (MF hardware MFT enumeration), `encode` (async hardware H.264 of synthetic NV12),
-`mux` (muxide MP4), `capture` (WGC window or `--monitor`), `zero-copy` (capture → GPU NV12 →
-MFT), `d3d-input` (which D3D11 surface the MFT accepts).
+Steps 0, 1, 2 complete; Step 3 implemented. One workspace crate, `crates/probe`, with the commands
+`encoders`, `encode`, `mux`, `capture`, `d3d-input`, `zero-copy` (Step 2 regression), and the Step 3
+set: `record` (the recorder), `save` (external save trigger over named events), `startup` (HKCU Run).
 
 Step 2 built `gpu.rs` (shared D3D11 device, video-processor BGRA→NV12 with 4 rotating outputs) and
 `encoder.rs` (`GpuEncoder`: DXGI device manager, offered-type input, DXGI surface buffers, async
 pump). `capture.rs` takes a caller-owned device, so capture and encode share one device.
-`zero-copy` is now the full path: WGC → video processor → NV12 texture → MFT → muxide MP4.
+
+Step 3 added `ring.rs` (bounded GOP-aligned packet ring: byte, packet and duration caps, whole-GOP
+eviction, `Arc` payloads, snapshots that never hold the lock during a mux), `save.rs` (free-memory
+floor, rebase to pts 0, muxide → `.tmp` → atomic rename, folder and prefix configurable), and
+`app.rs` (single-instance mutex, recorder thread on its own MTA, blocking `MsgWaitForMultipleObjects`
+loop, `Ctrl+Alt+C` via `RegisterHotKey`, raw-Win32 tray with save / open folder / start with Windows
+/ quit, low-priority save thread, save-result events, ordered shutdown).
+
+**Step 3 measurements (Verified, 2026-12-11)** — full table in `docs/ai/STEP-3-GATE-REPORT.md`:
+
+- Release, 30-minute session (1809.53 s, start 17:31:51): whole process **3.18 %** of one core, loop
+  timers 2.57 %, GPU encoder 8.0 % mean / 8.5 % peak, GPU dedicated memory 86.1 MB constant, working
+  set 131.4 MB steady / 156.9 MB peak, handles 513 → 511, threads flat — **no leak**.
+- Release saves: 50 back-to-back, wall mean **104 ms** (86.9 ms client ack, mux 40–58 ms, rename
+  0–2 ms); hotkey path 51 ms. **51/51 clips** ffprobe-verified (keyframe-first, 30.017–30.983 s, decode
+  exit 0); the 30-minute folder 8/8.
+- Debug, not for comparison: 50 saves at 275–314 ms; a 339.6 s frozen screen kept 1.000 s keyframe
+  spacing, a 30.2–30.9 s ring and a playable mid-freeze save.
+- **Invalidated:** a release 50-save run at 17:13 reported 15–43 ms per save because of the stale save
+  ack (see "Bugs fixed in Step 3"). Those timings are void and were re-run; the files from that run were
+  always valid. The first release 30-minute attempt was excluded (static desktop, ffplay argument trap).
+
+The Step 1 system-memory path is unchanged (180 frames → 180 packets, 52,898 B).
 
 **Gate result (Verified, 2026-12-11):** the earlier `0xC00D6D76` refusals were caused by our own
 missing `MFStartup(MF_VERSION, MFSTARTUP_FULL)`. With it, `ProcessInput` accepts the NV12 texture on
@@ -75,13 +97,29 @@ Two bugs found and fixed on the way: a 10x clock error in the tick
 (`10_000_000_000 / FPS` ns = 166.7 ms instead of `1_000_000_000 / FPS`), and the idle branch
 draining the WGC pool and discarding frames (546 of 600 frames duplicated).
 
-Recorder cost, measured with `bench/harness.ps1`: **6.2 % of one CPU core** (peak 11.7 %),
-**90.3 MB** working set, **7.1 % GPU encoder** (peak 8 %).
+**Bugs fixed in Step 3's release pass** (all three found by measuring, not by reading):
+
+1. **Stale save ack.** After any hotkey/tray save, the next `probe save` consumed the *previous*
+   save's `RedalSaveDone` and printed `saved in : 0 ms` before its own file existed. Fixed by
+   `ResetEvent` on the done and failed events before `SetEvent(request)`. Every latency number
+   measured before that fix is void (the files were always valid).
+2. **A hotkey collision killed the recorder.** `RegisterHotKey` failure aborted `run`. Now the
+   failure is non-fatal: logged, tray balloon, recording continues, tray save still works.
+3. **The idle loop woke 1000×/s** (1 ms sleep, ~4.5 % of a core). It now sleeps to the next tick.
+
+Bench-only trap: `Start-Process -ArgumentList '-window_title','Redal Motion'` splits the title, so
+ffplay exits (a second input file "Motion"). The first release 30-minute attempt therefore recorded a
+static desktop and is excluded; the title now has no space.
+
+Recorder cost: the Step 2 `bench/harness.ps1` figure of **6.2 % of one CPU core** (peak 11.7 %),
+**90.3 MB** working set, **7.1 % GPU encoder** (peak 8 %) is a **short, startup-inclusive** window and
+not the steady-state cost. Step 3 release steady state is **3.18 %** whole process (2.57 % loop
+timers) with a 131 MB working set — full table in `docs/ai/STEP-3-GATE-REPORT.md`.
 
 The Step 1 system-memory path is unchanged (180 frames → 180 packets, 52,898 B).
 
-No recording service or UI yet. The encoded-packet ring buffer is in memory only, and clips are
-written by a straight-through 10 s run, not from the buffer.
+No recording service or UI yet: one process owns capture, encode, ring, hotkey, tray and saves.
+Audio, device loss, resolution change, DXGI fallback and game detection are Step 4+.
 
 ## Files changed
 
@@ -89,9 +127,10 @@ written by a straight-through 10 s run, not from the buffer.
 - `.opencode/agents/{researcher,windows-media,rust-systems,performance,reviewer}.md`
 - `.opencode/commands/{begin-task,resume-task}.md`
 - `docs/ai/{skill-activation-map,mcp-activation-map,skills-and-plugins,PROJECT-STATE,pre-development-audit}.md`
-- `docs/ai/{STEP-1-GATE-REPORT,STEP-2-GATE-REPORT,SUPERPROMPT}.md`
-- `crates/probe/src/{main,capture,gpu,encoder,mf}.rs`, `crates/probe/Cargo.toml`
-- `bench/harness.ps1` (dev tooling; `bench/results/` is git-ignored)
+- `docs/ai/{STEP-1-GATE-REPORT,STEP-2-GATE-REPORT,STEP-3-GATE-REPORT,SUPERPROMPT}.md`
+- `crates/probe/src/{main,capture,gpu,encoder,mf,ring,save,app}.rs`, `crates/probe/Cargo.toml`
+- `bench/harness.ps1`, `bench/verify-clips.ps1`, `bench/sample-session.ps1`,
+  `bench/send-hotkey.ps1`, `bench/check-elevation.ps1` (dev tooling; `bench/results/` is git-ignored)
 - `.opencode/plugins/skill-preflight.js`
 - `.opencode/skills/**` (6 corrections), `.agents/skills/**` (7 corrections)
 - `~/.config/opencode/opencode.json` (Roblox/Blender skills root removed)
@@ -135,6 +174,18 @@ written by a straight-through 10 s run, not from the buffer.
 | Step 2 / cost | `bench/harness.ps1`: 6.2 % of one core mean (11.7 % peak), 90.3 MB peak working set, 7.1 % GPU encoder (8 % peak) |
 | Step 2 / pacing 5(a) | `probe capture 5 --monitor` on animated 164 Hz source: 330 frames / 5.982 s = 55.0 fps, gap min = mean = max = 18.2 ms → quantisation, not content |
 | Step 2 / regression | system-memory `encode` unchanged: 180 frames → 180 packets, 52,898 B |
+| Step 3 / ring unit tests | `cargo nextest run --workspace`: 8 ring tests (byte/packet/duration caps, whole-GOP eviction, `min_gops`, snapshot immunity, pre-keyframe packets ignored, 10,000-push fuzz) + 2 `mf` tests, all pass |
+| Step 3 / integration | `probe zero-copy 10` through ring + save: 575 packets, 10 keyframes, max GOP 60, clip 9.583 s keyframe-first; ffprobe 575 frames, decode exit 0 |
+| Step 3 / hotkey | Release: `Ctrl+Alt+C` with an animated foreground window → clip saved in **51 ms** (1845 packets, 30.77 s). Debug, not for comparison: 144 ms. Elevated-window case **UNVERIFIED** (`EnableLUA=0`, no integrity boundary on this machine) |
+| Step 3 / hotkey collision | `bench/hold-hotkey.ps1` holds the chord: recorder logs `hotkey : NOT registered (... 0x80070581)`, stays alive, `probe save` writes a clip (14 ms) |
+| Step 3 / 50 saves (release) | 50/50 exit 0, wall mean **104 ms** (97-176), client ack mean 86.9 ms (80-151); post stale-ack fix. ffprobe 51/51 pass, keyframe-first, 30.017-30.983 s, full decode exit 0 |
+| Step 3 / 50 saves (debug) | **debug, not for comparison**: 50/50 files, 275-314 ms each; ffprobe 50/50 pass |
+| Step 3 / release 30 min | 1809.53 s, animated window: whole process 3.18 % of one core, GPU encoder 8.0 % (8.5 peak), GPU dedicated 86.1 MB constant, WS 131.4 MB steady / 156.9 peak, handles 513→511, 7 in-session saves 42-131 ms; clips 8/8 ffprobe pass |
+| Step 3 / memory floor | `--min-free-mb 4000000` → save refused with the actual free MiB, failure event, `probe save` exit 1, 0 files |
+| Step 3 / frozen screen | **debug, not for comparison**: 339.6 s static, 339 keyframes, max GOP 60, ring 30.2-30.9 s throughout, mid-freeze save 30.117 s playable, keyframe spacing 1.000 s |
+| Step 3 / single instance | second `record` exits 1, first keeps recording |
+| Step 3 / start with Windows | `probe startup on/off` verified with `reg query` on the HKCU Run key |
+| Step 3 / loop cost | Release 30 min: loop timers **2.57 %** of one core (46 583 ms / 1809.53 s) for event pump, pull, convert, submit, copy, ring; `ProcessInput` is the throttle |
 | Benchmark harness | `bench/harness.ps1` validated: 416 PresentMon frame rows in 5 s against `ffplay`, 5 sampler rows, per-run CSVs in `bench/results/` |
 
 Encoder throughput is now measured end to end (see the Step 2 rows above): 600 frames in 10 s of
@@ -171,16 +222,23 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Unresolved questions
 
-- **Static scene over minutes:** the re-submit policy is verified for "some ticks have no frame"
-  (48/600) but not for a screen frozen for 2-5 minutes. Residual risk: timestamps and GOP length
-  across a long freeze. Recommended: measure at the start of Step 3.
+- **Elevated-window hotkey is UNVERIFIED**: this machine has UAC disabled (`EnableLUA=0`), so every
+  process is high-IL and the medium→high integrity boundary does not exist here. `RegisterHotKey`
+  (no keyboard hook) is implemented and works against an animated foreground window. Recommended:
+  re-run the elevated case on a UAC-enabled machine before Step 6.
+- **Tray menu commands are UNVERIFIED by click** (save / open folder / start with Windows / quit).
+  The same code paths were exercised through `probe save` and `probe startup`.
+- All Step 3 numbers are now from **release** unless marked "debug, not for comparison"; the release
+  build is ~3.5× faster at the save path (45 MB clip: 82–86 ms vs ~290 ms debug).
+- **WGC's delivery rate falls over a long session** in release too: 38.0 fps average over 30 minutes vs
+  54.9 fps in short runs, so 36.2 % of encoded frames were re-submitted duplicates. Keyframe spacing
+  stayed 1.000 s and the ring stayed 30.1–31.0 s, so correctness is unaffected. Cause not established.
 - Default codec beyond H.264: H.264 is the clip default; HEVC/AV1 enumerate but are UNTESTED.
-- Whether a long static scene wastes bitrate re-submitting identical frames (8 % of frames here).
 - PresentMon 2.6.1 portable is in `tools/presentmon` (git-ignored), SHA-256
   `809C3396…42845A`. `bench/harness.ps1` produces CSVs but there is still no baseline in
   `bench/results/` for a real source, so no §6 comparison exists yet.
 - muxide with `default-features = false` resolves ~10 crates (serde, serde_json, thiserror, …);
-  acceptable for the spike, revisit at Step 3.
+  acceptable, revisit if a smaller muxer earns its place.
 - Whether the project license stays `MIT OR Apache-2.0` (provisional, README wording).
 - Per-process audio loopback minimum build unverified.
 - Invented `C-*` guideline citations remain in 6 Rust skills (advice is sound; IDs are not).
@@ -188,11 +246,10 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
 
 ## Next actions
 
-1. **Await approval for Step 3.** Step 3 is the §6 benchmark harness work: it now exists, so Step 3
-   is baseline measurement (no-clipper, recorder idle cost, clip cost) plus the long static-scene
-   run and the ring-buffer residency decision.
-2. Do not start Step 3 or Step 4 without the explicit go.
-3. Run `graphify update .` after the ring buffer lands; confirm symbol coverage.
+1. **Await approval for Step 4** (audio + hotkey/trigger path per SuperPrompt §9). Do not start it.
+2. After approval: run `graphify update .` so the ring/save/app modules are in the graph.
+3. Keep `bench/sample-session.ps1` and `bench/verify-clips.ps1` as the regression pair for every
+   later media change.
 4. GitHub MCP is authenticated (GitHub CLI token); refresh the token file after rotation.
 
 ## Relevant skill IDs

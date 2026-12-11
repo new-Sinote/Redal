@@ -22,6 +22,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub struct EncodedPacket {
     pub data: Vec<u8>,
     pub pts_100ns: i64,
+    pub duration_100ns: i64,
     pub keyframe: bool,
 }
 
@@ -69,6 +70,9 @@ pub struct Pump {
     pub need_input: bool,
     pub drain_complete: bool,
     pub packets: usize,
+    /// Time spent copying encoded bytes out of MFT samples, in 100 ns units. Measured here so a
+    /// probe can separate the copy from the rest of the pump.
+    pub copy_100ns: i64,
 }
 
 pub struct GpuEncoder {
@@ -234,7 +238,9 @@ impl GpuEncoder {
                     self.input_requests += 1;
                     pump.need_input = true;
                 } else if kind == METransformHaveOutput.0 as u32 {
-                    pump.packets += self.process_output(sink)?;
+                    let (packets, copy_100ns) = self.process_output(sink)?;
+                    pump.packets += packets;
+                    pump.copy_100ns += copy_100ns;
                 } else if kind == METransformDrainComplete.0 as u32 {
                     pump.drain_complete = true;
                 }
@@ -262,7 +268,10 @@ impl GpuEncoder {
         }
     }
 
-    unsafe fn process_output(&mut self, sink: &mut dyn FnMut(EncodedPacket)) -> Result<usize> {
+    unsafe fn process_output(
+        &mut self,
+        sink: &mut dyn FnMut(EncodedPacket),
+    ) -> Result<(usize, i64)> {
         let mut buffers = [MFT_OUTPUT_DATA_BUFFER {
             dwStreamID: 0,
             pSample: ManuallyDrop::new(None),
@@ -278,15 +287,15 @@ impl GpuEncoder {
             Ok(()) => {}
             Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
                 self.renegotiate()?;
-                return Ok(0);
+                return Ok((0, 0));
             }
             Err(error) => return Err(error.into()),
         }
         let Some(sample) = ManuallyDrop::take(&mut buffers[0].pSample) else {
-            return Ok(0);
+            return Ok((0, 0));
         };
-        emit_sample(&sample, sink)?;
-        Ok(1)
+        let copy_100ns = emit_sample(&sample, sink)?;
+        Ok((1, copy_100ns))
     }
 
     /// The encoder can demand a new output type mid-stream (resolution or bitrate change).
@@ -400,20 +409,26 @@ unsafe fn take_input_type(
 }
 
 /// Copy the encoded access unit out of the sample. This is the only place bits leave the GPU.
-unsafe fn emit_sample(sample: &IMFSample, sink: &mut dyn FnMut(EncodedPacket)) -> Result<()> {
+/// Returns the copy cost in 100 ns units, so the pump can report it separately.
+unsafe fn emit_sample(sample: &IMFSample, sink: &mut dyn FnMut(EncodedPacket)) -> Result<i64> {
     let buffer = sample.ConvertToContiguousBuffer()?;
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut length: u32 = 0;
     buffer.Lock(&mut data, None, Some(&mut length as *mut u32))?;
+    let mut copy_100ns = 0i64;
     if !data.is_null() && length > 0 {
         let bytes = std::slice::from_raw_parts(data, length as usize);
         let pts_100ns = sample.GetSampleTime().unwrap_or(0);
+        let copy_started = std::time::Instant::now();
+        let owned = bytes.to_vec();
+        copy_100ns = (copy_started.elapsed().as_nanos() / 100) as i64;
         sink(EncodedPacket {
-            data: bytes.to_vec(),
+            data: owned,
             pts_100ns,
+            duration_100ns: sample.GetSampleDuration().unwrap_or(0),
             keyframe: mf::has_idr(bytes),
         });
     }
     buffer.Unlock()?;
-    Ok(())
+    Ok(copy_100ns)
 }

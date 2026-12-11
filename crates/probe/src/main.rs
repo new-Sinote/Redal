@@ -1,15 +1,21 @@
-//! Step 1/2 feasibility probes. Throwaway-friendly by design: every command answers one question.
+//! Redal media probes and the single-process recorder.
 //!
 //!   probe encoders            Probe A1 - list Media Foundation hardware video encoders
 //!   probe encode [file]       Probe A2 - encode synthetic 1080p60 frames to raw H.264
 //!   probe mux [file]          Probe C  - same packets through muxide into MP4
 //!   probe capture [secs] [t]  Probe B  - WGC frame pacing of a window or --monitor
-//!   probe zero-copy [secs]    Step 2   - capture -> GPU NV12 -> MFT, no CPU frame copy
+//!   probe d3d-input           Probe D  - which D3D11 surface flags the hardware MFT accepts
+//!   probe record              Step 3   - the recorder: ring buffer, hotkey, tray, save
+//!   probe save                tell a running recorder to save a clip, wait for the file
+//!   probe zero-copy [secs]    Step 2 gate regression: record N s, save one clip, no CPU copy
 
+mod app;
 mod capture;
 mod encoder;
 mod gpu;
 mod mf;
+mod ring;
+mod save;
 
 use std::error::Error;
 use std::fs::File;
@@ -31,10 +37,10 @@ const HEIGHT: u32 = 1080;
 const FPS: u32 = 60;
 const FRAMES: u32 = 180;
 const BITRATE: u32 = 12_000_000;
-/// Two seconds between keyframes, in encoded frames. The cadence is fixed, so this is also
-/// the worst-case lead-in a saved clip needs before its start point.
-const GOP_FRAMES: u32 = FPS * 2;
-/// 1080p60, two-second GOP: the shape every Step 2 measurement uses.
+/// One second between keyframes, in encoded frames. The cadence is fixed, so this is also the
+/// worst-case lead-in a saved clip needs, and the width of the ring's length window.
+const GOP_FRAMES: u32 = FPS;
+/// 1080p60, 1 s GOP, 12 Mbit/s: the accepted Step 2 shape. Every preset is a setting struct.
 const SETTINGS: encoder::Settings = encoder::Settings {
     width: WIDTH,
     height: HEIGHT,
@@ -46,24 +52,29 @@ const SETTINGS: encoder::Settings = encoder::Settings {
 fn main() {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "help".to_string());
+    let rest: Vec<String> = args.collect();
 
     let result = match command.as_str() {
         "encoders" => enumerate_encoders(),
-        "encode" => encode(&default_path(&mut args, "probe-out.h264")),
-        "mux" => mux(&default_path(&mut args, "probe-out.mp4")),
+        "encode" => encode(&default_path(
+            &mut rest.clone().into_iter(),
+            "probe-out.h264",
+        )),
+        "mux" => mux(&default_path(
+            &mut rest.clone().into_iter(),
+            "probe-out.mp4",
+        )),
         "capture" => capture(
-            args.next()
+            rest.first()
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(3.0),
-            args.next(),
-        ),
-        "zero-copy" => zero_copy(
-            args.next()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(5.0),
-            args.next(),
+            rest.get(1).cloned(),
         ),
         "d3d-input" => d3d_input(),
+        "record" => parse_record(&rest).and_then(|options| app::run(&SETTINGS, options)),
+        "zero-copy" => zero_copy(&rest),
+        "save" => app::request_save_externally(),
+        "startup" => app::startup_command(rest.first().map(String::as_str)),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -88,15 +99,84 @@ fn default_path(args: &mut impl Iterator<Item = String>, fallback: &str) -> Path
 }
 
 fn usage() {
-    println!("usage: probe <command> [file]");
+    println!("usage: probe <command> [options]");
     println!("  encoders        list Media Foundation hardware video encoder MFTs");
     println!("  encode [file]   encode 3 s of synthetic 1080p60 NV12 to raw H.264 (Annex-B)");
     println!("  mux [file]      encode the same frames and mux them into MP4");
     println!("  capture [secs] [title]  WGC-capture a window (default: foreground, 3 s)");
     println!("                  [--monitor]  capture the primary monitor instead");
-    println!("  zero-copy [secs] [title]  capture -> GPU NV12 -> hardware MFT, no CPU copy");
-    println!("                  [--monitor]  default target is the primary monitor");
     println!("  d3d-input       which D3D11 surface flags the hardware MFT accepts");
+    println!("  record          run the recorder: capture -> NV12 -> MFT -> ring buffer");
+    println!("                  [--monitor] (default) or [--window <title fragment>]");
+    println!("                  [--seconds N]  stop after N seconds (default: until Quit)");
+    println!("                  [--clip-seconds N]  clip buffer length (default 30)");
+    println!("                  [--folder PATH]  where clips are written");
+    println!("                  [--prefix NAME]  clip file name prefix (default Redal)");
+    println!("                  [--min-free-mb N]  refuse a save below N MiB free (default 512)");
+    println!("  save            ask the running recorder for a clip and wait for the file");
+    println!("  startup [on|off]  read or set start-with-Windows (HKCU Run key)");
+    println!("  zero-copy [secs]  Step 2 regression: record, then save target/probe-zero.mp4");
+}
+
+/// Options for `probe record`. Any unknown flag is an error, never a silent default.
+fn parse_record(args: &[String]) -> Result<app::Options, Box<dyn Error>> {
+    let mut options = app::Options::default();
+    let mut index = 0;
+    while index < args.len() {
+        let flag = args[index].as_str();
+        let value = |offset: usize| -> Result<&String, Box<dyn Error>> {
+            args.get(index + offset)
+                .ok_or_else(|| format!("{flag} needs a value").into())
+        };
+        match flag {
+            "--monitor" => {
+                options.target = None;
+                index += 1;
+            }
+            "--window" => {
+                options.target = Some(value(1)?.clone());
+                index += 2;
+            }
+            "--seconds" => {
+                options.seconds = Some(value(1)?.parse()?);
+                index += 2;
+            }
+            "--clip-seconds" => {
+                options.clip_seconds = value(1)?.parse()?;
+                index += 2;
+            }
+            "--folder" => {
+                options.folder = PathBuf::from(value(1)?);
+                index += 2;
+            }
+            "--prefix" => {
+                options.prefix = value(1)?.clone();
+                index += 2;
+            }
+            "--min-free-mb" => {
+                options.min_free_mb = value(1)?.parse()?;
+                index += 2;
+            }
+            other => return Err(format!("unknown option: {other}").into()),
+        }
+    }
+    Ok(options)
+}
+
+/// Step 2 gate regression: the same zero-copy path, now through the ring buffer and the save
+/// path, so re-running it proves the shipping pipeline rather than a parallel probe loop.
+fn zero_copy(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let options = app::Options {
+        seconds: Some(
+            args.first()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(10.0),
+        ),
+        target: args.get(1).cloned(),
+        out: Some(PathBuf::from("target/probe-zero.mp4")),
+        ..app::Options::default()
+    };
+    app::run(&SETTINGS, options)
 }
 
 /// Probe A2: raw hardware encode, no container.
@@ -133,196 +213,6 @@ fn mux(path: &Path) -> Result<(), Box<dyn Error>> {
     println!("muxed     : {written} frames");
     println!("file      : {}", path.display());
     Ok(())
-}
-
-/// Step 2: the gate question. Capture on the encoder's own device, convert BGRA→NV12 with the
-/// video processor, and hand the NV12 texture to the MFT through the DXGI device manager.
-/// If the MFT will not take the texture, this reports that and stops — no CPU fallback.
-fn zero_copy(seconds: f64, target: Option<String>) -> Result<(), Box<dyn Error>> {
-    capture::with_apartment(|| {
-        // Required: without it the device manager cannot hand the device to the MFT, and
-        // ProcessInput fails with MF_E_UNSUPPORTED_D3D_TYPE.
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
-        let gpu = gpu::GpuContext::new()?;
-        let source =
-            capture::WgcSource::start(&gpu.device, target.as_deref().or(Some("--monitor")))?;
-        let converter = gpu::Nv12Converter::new(
-            &gpu,
-            source.width.max(1) as u32,
-            source.height.max(1) as u32,
-            WIDTH,
-            HEIGHT,
-            FPS,
-            4,
-        )?;
-        converter.assert_nv12()?;
-        let mut encoder =
-            encoder::GpuEncoder::new(&gpu, &SETTINGS, &MFVideoFormat_NV12, encoder::Codec::H264)?;
-
-        println!(
-            "capture   : {} ({}x{})",
-            source.label, source.width, source.height
-        );
-        println!("encoder   : {}", encoder.name);
-        println!(
-            "d3d11 mft : aware+manager={}  input accepted={}",
-            encoder.d3d11_aware, encoder.gpu_input
-        );
-        println!("nv12 slots: {}", converter.slots());
-        if !encoder.gpu_input {
-            return Err(
-                "MFT rejected the D3D11 input type: zero-copy is not available on this path".into(),
-            );
-        }
-
-        let mut packets = 0u64;
-        let mut keyframes = 0u64;
-        let mut bytes = 0u64;
-        let mut since_key = 0u64;
-        let mut max_gop = 0u64;
-        let mut first_pts = i64::MIN;
-        let mut last_pts = 0i64;
-        // The clip itself: the same zero-copy packets, muxed in-process.
-        let clip_path = Path::new("target/probe-zero.mp4");
-        let mut muxer = muxide::api::MuxerBuilder::new(File::create(clip_path)?)
-            .video(muxide::api::VideoCodec::H264, WIDTH, HEIGHT, FPS as f64)
-            .build()?;
-        let mut mux_error: Option<String> = None;
-        let mut sink = |packet: encoder::EncodedPacket| {
-            if first_pts == i64::MIN {
-                first_pts = packet.pts_100ns;
-            }
-            last_pts = packet.pts_100ns;
-            bytes += packet.data.len() as u64;
-            since_key += 1;
-            if packet.keyframe {
-                keyframes += 1;
-                max_gop = max_gop.max(since_key);
-                since_key = 0;
-            }
-            packets += 1;
-            if mux_error.is_none() {
-                let pts_seconds = packet.pts_100ns as f64 / 10_000_000.0;
-                if let Err(error) = muxer.write_video(pts_seconds, &packet.data, packet.keyframe) {
-                    mux_error = Some(error.to_string());
-                }
-            }
-        };
-
-        let frame_duration = 10_000_000 / FPS as i64;
-        // 1e9 ns per second / fps. A 60 Hz tick is 16_666_666 ns.
-        let tick = Duration::from_nanos(1_000_000_000 / FPS as u64);
-        let started = Instant::now();
-        let mut next_tick = Instant::now();
-        let mut pts = 0i64;
-        let mut slot = 0usize;
-        let mut last_slot = None;
-        let mut captured = 0u64;
-        let mut duplicates = 0u64;
-        let mut skipped = 0u64;
-        let mut sent = 0u64;
-        // Where the wall clock actually goes, in ms.
-        let mut t_pump = 0.0f64;
-        let mut t_pull = 0.0f64;
-        let mut t_convert = 0.0f64;
-        let mut t_submit = 0.0f64;
-        let mut t_iter = 0u64;
-        let mut t_iter_total = 0.0f64;
-
-        while started.elapsed().as_secs_f64() < seconds {
-            let probe_iter = Instant::now();
-            let probe_t = Instant::now();
-            let _ = encoder.pump(&mut sink)?;
-            t_pump += probe_t.elapsed().as_secs_f64() * 1000.0;
-            let now = Instant::now();
-            if now >= next_tick {
-                if encoder.wants_input() {
-                    let probe_t = Instant::now();
-                    let next_frame = source.try_next()?;
-                    t_pull += probe_t.elapsed().as_secs_f64() * 1000.0;
-                    match next_frame {
-                        Some((texture, _compositor_time)) => {
-                            captured += 1;
-                            slot = (slot + 1) % converter.slots();
-                            let probe_t = Instant::now();
-                            converter
-                                .convert(&texture, slot)
-                                .map_err(|error| format!("video-processor blit: {error}"))?;
-                            t_convert += probe_t.elapsed().as_secs_f64() * 1000.0;
-                            let probe_t = Instant::now();
-                            encoder
-                                .submit(converter.output(slot), pts)
-                                .map_err(|error| format!("MFT ProcessInput: {error}"))?;
-                            t_submit += probe_t.elapsed().as_secs_f64() * 1000.0;
-                            last_slot = Some(slot);
-                            sent += 1;
-                        }
-                        None => match last_slot {
-                            // Static scene: re-submit the last NV12 texture so the stream keeps
-                            // a fixed cadence and the GOP stays bounded in wall-clock time.
-                            Some(previous) => {
-                                let probe_t = Instant::now();
-                                encoder.submit(converter.output(previous), pts)?;
-                                t_submit += probe_t.elapsed().as_secs_f64() * 1000.0;
-                                duplicates += 1;
-                                sent += 1;
-                            }
-                            None => skipped += 1,
-                        },
-                    }
-                } else {
-                    skipped += 1;
-                }
-                // PTS always advances with wall-clock time, even when a frame is dropped.
-                pts += frame_duration;
-                next_tick += tick;
-                if next_tick <= now {
-                    next_tick = now + tick;
-                }
-            } else {
-                // Leave the pool alone: draining here discards frames the next tick wanted.
-                // Holding nothing means the pool replaces its own latest frame.
-                std::thread::sleep(Duration::from_millis(1));
-                t_iter += 1;
-            }
-            t_iter_total += probe_iter.elapsed().as_secs_f64() * 1000.0;
-        }
-
-        encoder.drain(&mut sink)?;
-        source.close()?;
-        muxer.finish()?;
-        if let Some(error) = mux_error {
-            return Err(format!("muxide rejected a packet: {error}").into());
-        }
-
-        let elapsed = started.elapsed().as_secs_f64();
-        println!("captured  : {captured} WGC frames in {elapsed:.2} s");
-        println!("submitted : {sent} (duplicate {duplicates}, dropped tick {skipped})");
-        println!("packets   : {packets}  keyframes {keyframes}  max GOP {max_gop} frames");
-        if packets > 1 {
-            println!(
-                "pts span  : {:.3} s (encoder timestamps)",
-                (last_pts - first_pts) as f64 / 10_000_000.0
-            );
-        }
-        println!(
-            "bytes out : {} ({:.2} Mbit/s)",
-            bytes,
-            bytes as f64 * 8.0 / elapsed / 1_000_000.0
-        );
-        println!(
-            "verify    : input buffer wraps our NV12 texture = {}",
-            encoder.input_is_our_texture
-        );
-        println!(
-            "time ms   : pump {t_pump:.0}  pull {t_pull:.0}  convert {t_convert:.0}  submit {t_submit:.0}  (total {:.0})  iters {t_iter}  body {t_iter_total:.0}",
-            t_pump + t_pull + t_convert + t_submit
-        );
-        if packets == 0 {
-            return Err("no encoded packets: the GPU path produced nothing".into());
-        }
-        Ok(())
-    })
 }
 
 /// Which input surface will the hardware H.264 MFT accept on a D3D11 device?
