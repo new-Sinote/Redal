@@ -1,15 +1,25 @@
-# Redal
+<p align="center">
+  <img src="assets/logo.png" width="100" alt="Redal logo">
+</p>
 
-**Your clips. Your hardware. Less overhead.**
-A lightweight, native Windows game clipper built with Rust and the GPU's hardware encoder.
+<h1 align="center">Redal</h1>
 
-[![Status: pre-development](https://img.shields.io/badge/status-pre--development-orange?style=flat-square)](#roadmap)
-[![License: MIT or Apache-2.0 (planned)](https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0%20(planned)-blue?style=flat-square)](#licensing)
-[![Platform: Windows 11 tested](https://img.shields.io/badge/platform-Windows%2011%20tested-0078D6?style=flat-square)](#requirements)
-[![Rust](https://img.shields.io/badge/language-Rust-orange?style=flat-square)](https://www.rust-lang.org/)
-[![No telemetry](https://img.shields.io/badge/telemetry-none-1ed760?style=flat-square)](#privacy-and-security)
+<p align="center">
+  <strong>Your clips. Your hardware. Less overhead.</strong><br>
+  A lightweight, native Windows game clipper built with Rust and the GPU's hardware encoder.
+</p>
 
-Free to use ┬╖ Open source ┬╖ No telemetry ┬╖ No cloud ┬╖ Windows
+<p align="center">
+  <a href="#roadmap"><img src="https://img.shields.io/badge/status-pre--development-orange?style=flat-square" alt="Status: pre-development"></a>
+  <a href="#licensing"><img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0%20(planned)-blue?style=flat-square" alt="License: MIT or Apache-2.0 (planned)"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/platform-Windows%2011%20tested-0078D6?style=flat-square" alt="Platform: Windows 11 tested"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/language-Rust-orange?style=flat-square" alt="Rust"></a>
+  <a href="#privacy-and-security"><img src="https://img.shields.io/badge/telemetry-none-1ed760?style=flat-square" alt="No telemetry"></a>
+</p>
+
+<p align="center">
+  <sub>Free to use ┬╖ Open source ┬╖ No telemetry ┬╖ No cloud ┬╖ Windows</sub>
+</p>
 
 > **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This README describes what is being built and the rules it is being built by. Nothing below is a shipped feature unless it says so.
 
