@@ -322,11 +322,16 @@ impl GpuEncoder {
         let mut status = 0u32;
         match self.transform.ProcessOutput(0, &mut buffers, &mut status) {
             Ok(()) => {}
-            Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
-                self.renegotiate()?;
-                return Ok((0, 0));
+            Err(error) => {
+                // Same ManuallyDrop leak class as audio: release the output slot's sample
+                // before returning, or every error path leaks it.
+                drop(ManuallyDrop::take(&mut buffers[0].pSample));
+                if error.code() == MF_E_TRANSFORM_STREAM_CHANGE {
+                    self.renegotiate()?;
+                    return Ok((0, 0));
+                }
+                return Err(error.into());
             }
-            Err(error) => return Err(error.into()),
         }
         let Some(sample) = ManuallyDrop::take(&mut buffers[0].pSample) else {
             return Ok((0, 0));

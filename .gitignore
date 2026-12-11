@@ -12,8 +12,12 @@
 *.pcap
 /bench/results/
 /bench/*.log
+/bench/*.err
 /bench/step4clips/
 /bench/step4drift/
+/bench/step4drift-sample.csv
+/bench/ws-*.log
+/bench/ws-*.err
 
 # MSVC / VS
 *.pdb

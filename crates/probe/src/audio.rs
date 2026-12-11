@@ -62,10 +62,6 @@ fn frames_to_100ns(frames: i64) -> i64 {
     frames * FRAME_100NS_NUM / SAMPLE_RATE as i64
 }
 
-fn pts_to_frames(pts_100ns: i64) -> i64 {
-    pts_100ns * SAMPLE_RATE as i64 / FRAME_100NS_NUM
-}
-
 // -------------------------------------------------------------------------- ring
 
 /// One encoded AAC access unit in the audio ring.
@@ -147,29 +143,41 @@ struct Chunk {
 }
 
 /// Mix one source chunk into the pending timeline at its QPC position. Gaps become silence
-/// (the pending buffer is zero-extended up to the chunk), overlaps sum. `pending_start_frame`
-/// is the absolute 48 kHz frame index of `pending[0]`; it is (re)anchored by the first chunk.
-fn mix_chunk(pending: &mut Vec<f32>, pending_start_frame: &mut Option<i64>, chunk: &Chunk) {
+/// (the pending buffer is zero-extended up to the chunk), overlaps sum. `anchor_pts` is the
+/// QPC timestamp (100 ns) of `pending[0]`; it is (re)anchored by the first chunk and advanced
+/// by the flush path as audio is submitted.
+///
+/// The timeline lives in the PTS domain, not in frame-index space: endpoint clocks run a
+/// fraction of a percent off nominal (measured ~0.16 % on the target machine), so converting
+/// absolute QPC to a nominal-rate frame index stretches the timeline by that much (measured:
+/// +0.95 s of drift over 590 s). Anchoring to each chunk's pts bounds the error to one frame.
+fn mix_chunk(pending: &mut Vec<f32>, anchor_pts: &mut Option<i64>, chunk: &Chunk) {
     let frames = (chunk.samples.len() / CHANNELS as usize) as i64;
     if frames == 0 {
         return;
     }
-    let start = pts_to_frames(chunk.pts_100ns);
-    let Some(anchor) = *pending_start_frame else {
-        *pending_start_frame = Some(start);
+    let Some(anchor) = *anchor_pts else {
+        *anchor_pts = Some(chunk.pts_100ns);
         pending.extend_from_slice(&chunk.samples);
         return;
     };
-    if start + frames <= anchor {
+    // Chunk start relative to the pending timeline start, in frames (rounded, so per-chunk
+    // clock skew lands within half a frame instead of accumulating).
+    let delta_100ns = chunk.pts_100ns - anchor;
+    let start_offset = (delta_100ns * SAMPLE_RATE as i64 + FRAME_100NS_NUM / 2) / FRAME_100NS_NUM;
+    if start_offset + frames <= 0 {
         return; // entirely inside audio already submitted to the encoder
     }
     // One rule covers every case: drop any already-submitted prefix, then sum what remains
     // into the pending buffer at its timeline offset. A gap resizes with zeros first
     // (silence — time is never compressed); an overlap sums into existing samples.
-    let first_live = start.max(anchor);
-    let skip = ((first_live - start) * CHANNELS as i64) as usize;
+    let skip = if start_offset < 0 {
+        (-start_offset * CHANNELS as i64) as usize
+    } else {
+        0
+    };
     let live = &chunk.samples[skip..];
-    let offset = ((first_live - anchor) * CHANNELS as i64) as usize;
+    let offset = (start_offset.max(0) * CHANNELS as i64) as usize;
     if offset + live.len() > pending.len() {
         pending.resize(offset + live.len(), 0.0);
     }
@@ -679,9 +687,19 @@ impl AacEncoder {
         let mut status = 0u32;
         match self.transform.ProcessOutput(0, &mut buffers, &mut status) {
             Ok(()) => {}
-            Err(error) if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(false),
-            Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => return Ok(true),
-            Err(error) => return Err(format!("AAC ProcessOutput: {error}").into()),
+            Err(error) => {
+                // Release whatever sample sits in the output slot: `ManuallyDrop` would
+                // otherwise leak it (and its buffer) on every NEED_MORE_INPUT return —
+                // measured as ~0.4 MB/s of working-set growth in the 10-minute run.
+                drop(ManuallyDrop::take(&mut buffers[0].pSample));
+                if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT {
+                    return Ok(false);
+                }
+                if error.code() == MF_E_TRANSFORM_STREAM_CHANGE {
+                    return Ok(true);
+                }
+                return Err(format!("AAC ProcessOutput: {error}").into());
+            }
         }
         let Some(sample) = ManuallyDrop::take(&mut buffers[0].pSample) else {
             return Ok(false);
@@ -864,7 +882,7 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
     };
     println!("audio[encoder] : {}", encoder.name);
     let mut pending: Vec<f32> = Vec::new();
-    let mut pending_start: Option<i64> = None;
+    let mut anchor_pts: Option<i64> = None;
     let mut packets = 0u64;
 
     let mut sink = |packet: AudioPacket| {
@@ -875,7 +893,7 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
     };
 
     let flush = |pending: &mut Vec<f32>,
-                 pending_start: &mut Option<i64>,
+                 anchor_pts: &mut Option<i64>,
                  encoder: &mut AacEncoder,
                  sink: &mut dyn FnMut(AudioPacket),
                  final_: bool|
@@ -885,11 +903,11 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
         let mut remaining = available - keep_tail;
         while remaining > 0 {
             let take = remaining.min(BLOCK_FRAMES as i64) as usize;
-            let start_frame = pending_start.expect("anchored by first chunk");
+            let block_pts = anchor_pts.expect("anchored by first chunk");
             let block: Vec<f32> = pending.drain(..take * CHANNELS as usize).collect();
-            encoder.submit(&block, frames_to_100ns(start_frame), sink)?;
-            if let Some(start) = pending_start.as_mut() {
-                *start += take as i64;
+            encoder.submit(&block, block_pts, sink)?;
+            if let Some(anchor) = anchor_pts.as_mut() {
+                *anchor += frames_to_100ns(take as i64);
             }
             remaining -= take as i64;
         }
@@ -897,10 +915,10 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
     };
 
     while let Ok(chunk) = rx.recv() {
-        mix_chunk(&mut pending, &mut pending_start, &chunk);
+        mix_chunk(&mut pending, &mut anchor_pts, &chunk);
         if let Err(error) = flush(
             &mut pending,
-            &mut pending_start,
+            &mut anchor_pts,
             &mut encoder,
             &mut sink,
             false,
@@ -909,13 +927,7 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
             break;
         }
     }
-    let _ = flush(
-        &mut pending,
-        &mut pending_start,
-        &mut encoder,
-        &mut sink,
-        true,
-    );
+    let _ = flush(&mut pending, &mut anchor_pts, &mut encoder, &mut sink, true);
     let _ = encoder.drain(&mut sink);
     drop(encoder);
     unsafe {
@@ -962,6 +974,44 @@ mod tests {
             pending[480 * 2..1440 * 2]
                 .iter()
                 .all(|sample| *sample == 0.0)
+        );
+    }
+
+    #[test]
+    fn mixer_tracks_skewed_device_clock_without_accumulating_drift() {
+        // Endpoint clock 0.16% slow (measured on the target machine): 480-frame chunks
+        // arrive every 480/47923 s of QPC time instead of 480/48000 s. The old
+        // frame-index mixer padded that skew into the timeline (+0.95 s over 590 s).
+        let mut pending: Vec<f32> = Vec::new();
+        let mut anchor: Option<i64> = None;
+        let mut pts = 0i64;
+        let step_100ns = 480 * FRAME_100NS_NUM / 47_923;
+        let chunks = 6000; // 60 s of audio at 100 chunks/s
+        for _ in 0..chunks {
+            mix_chunk(&mut pending, &mut anchor, &chunk(pts, 0.5, 480));
+            pts += step_100ns;
+            // Simulate the pipeline flush: submit everything but the 100 ms tail.
+            let available = (pending.len() / 2) as i64;
+            let drain = available - TAIL_FRAMES;
+            if drain > 0 {
+                pending.drain(..drain as usize * 2);
+                if let Some(start) = anchor.as_mut() {
+                    *start += frames_to_100ns(drain);
+                }
+            }
+            assert!(
+                pending.len() <= (TAIL_FRAMES as usize + 480) * 2 + 16,
+                "pending must stay bounded under skew, grew to {}",
+                pending.len()
+            );
+        }
+        // Anchor + held tail must track the device clock to within a few ms after 60 s.
+        let timeline_end = anchor.expect("anchored") + frames_to_100ns((pending.len() / 2) as i64);
+        let drift_100ns = (timeline_end - pts).abs();
+        assert!(
+            drift_100ns < 50_000,
+            "skew must not accumulate: drift {} (100ns units) after 60 s",
+            drift_100ns
         );
     }
 
