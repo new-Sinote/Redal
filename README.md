@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="100" alt="Redal logo">
+  <img src="assets/logo-dark.png" width="100" alt="Redal logo">
 </p>
 
 <h1 align="center">Redal</h1>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <sub>Free to use ┬╖ Open source ┬╖ No telemetry ┬╖ No cloud ┬╖ Windows</sub>
+  <sub>Free to use · Open source · No telemetry · No cloud · Windows</sub>
 </p>
 
 > **Status: pre-development.** The development environment is set up and audited, but no recorder code exists yet. This README describes what is being built and the rules it is being built by. Nothing below is a shipped feature unless it says so.
@@ -219,16 +219,16 @@ Planned layout. This will change as the project grows, and crates are added only
 
 ```
 Redal/
-Γö£ΓöÇΓöÇ apps/
-Γöé   ΓööΓöÇΓöÇ Redal/        # the recorder (single process at first)
-Γö£ΓöÇΓöÇ crates/
-Γöé   Γö£ΓöÇΓöÇ probe/             # feasibility probes
-Γöé   ΓööΓöÇΓöÇ core/              # capture, encode, buffer, mux
-Γö£ΓöÇΓöÇ bench/                 # benchmark scripts and raw results
-Γö£ΓöÇΓöÇ docs/                  # design notes, decisions, test reports
-Γö£ΓöÇΓöÇ LICENSE
-Γö£ΓöÇΓöÇ CONTRIBUTING.md
-ΓööΓöÇΓöÇ README.md
+├── apps/
+│   └── redal/        # the recorder (single process at first)
+├── crates/
+│   ├── probe/             # feasibility probes
+│   └── core/              # capture, encode, buffer, mux
+├── bench/                 # benchmark scripts and raw results
+├── docs/                  # design notes, decisions, test reports
+├── LICENSE
+├── CONTRIBUTING.md
+└── README.md
 ```
 
 ## Contributing
@@ -249,4 +249,4 @@ Redal's original code is intended to be permissively licensed (MIT or Apache-2.0
 
 **Built with Rust. Made for Windows. Measured, not marketed.**
 
-[GitHub Repository](https://github.com/new-Sinote/Redal) ┬╖ [Releases](https://github.com/new-Sinote/Redal/releases) ┬╖ [Report an Issue](https://github.com/new-Sinote/Redal/issues)
+[GitHub Repository](https://github.com/new-Sinote/Redal) · [Releases](https://github.com/new-Sinote/Redal/releases) · [Report an Issue](https://github.com/new-Sinote/Redal/issues)
