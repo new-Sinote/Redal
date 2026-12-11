@@ -1,0 +1,44 @@
+# Rust build artifacts
+/target
+**/*.rs.bk
+
+# Local media and captures produced during development
+/clips
+*.mp4
+*.mkv
+*.wav
+*.h264
+*.avcc
+*.pcap
+/bench/results/
+
+# MSVC / VS
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+
+# Tooling
+/.vs
+/.idea
+/.vscode/*
+!/.vscode/extensions.json
+*.user
+
+# Nested / local-only directories
+# vault/ has its own git history (kept separate from the source repo)
+/vault/
+# leftover empty Obsidian shell, not part of the project
+/design/
+# installed third-party skills, not project source
+/.agents/
+*.bak-*
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Obsidian editor state at the repo root
+/.obsidian/
