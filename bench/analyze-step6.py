@@ -37,10 +37,13 @@ def pass_metrics(path):
     dropped = 0
     for r in rows:
         dt = fnum(r.get("MsBetweenPresents"))
-        if r.get("Dropped") not in ("0", "False", "false", "") and dt is not None:
-            dropped += 1
-            continue
+        # PresentMon 2.6.1 default CSV has no Dropped column; frames that were not
+        # displayed have NA in MsBetweenDisplayChange (verified on this build).
+        displayed = r.get("MsBetweenDisplayChange") not in (None, "NA", "")
         if dt is None or dt <= 0:
+            continue
+        if not displayed:
+            dropped += 1
             continue
         dts.append(dt)
         times.append(fnum(r.get("TimeInMs")) or 0.0)
@@ -97,16 +100,21 @@ def telemetry_stats(path):
     if not os.path.exists(path):
         return {}
     rows = list(csv.DictReader(open(path)))
-    def col(name):
+    # nvidia-smi CSV headers carry leading spaces and version-dependent names:
+    # match by substring instead of exact keys.
+    def col(substr):
         vals = []
         for r in rows:
-            v = fnum(r.get(name, "").replace(" W", "").replace(" MiB", "").replace(" %", ""))
-            if v is not None:
-                vals.append(v)
+            for k, raw in r.items():
+                if k and substr in k:
+                    v = fnum(raw.strip().replace(" W", "").replace(" MiB", "").replace(" %", "").replace(" MHz", ""))
+                    if v is not None:
+                        vals.append(v)
+                    break
         return vals
-    clocks = col("clocks.sm [MHz]")
+    clocks = col("clocks.current.sm")
     temps = col("temperature.gpu")
-    enc = col("utilization.encoder [%]")
+    enc = col("utilization.encoder")
     return {
         "clock_median": statistics.median(clocks) if clocks else None,
         "temp_max": max(temps) if temps else None,

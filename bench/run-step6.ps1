@@ -90,6 +90,31 @@ function Run-Pass([int]$cfg, [int]$round, [int]$position) {
     $pmArgs = @('--process_name','scene.exe','--output_file',$pmCsv,'--no_console_stats','--stop_existing_session','--track_gpu_video','--timed','120','--terminate_after_timed','--delay','20')
     $pm = Start-Process $presentMon -ArgumentList $pmArgs -PassThru -WindowStyle Hidden
 
+    # Foreground keeper: in the first CPU run, cfg3 passes lost foreground after Redal
+    # launched and DWM stopped displaying scene presents (2.5% displayed). Re-activate
+    # the scene window every 5 s if it lost foreground.
+    $fgJob = Start-Job -ScriptBlock {
+        param($scenePid)
+        $shell = New-Object -ComObject WScript.Shell
+        $sig = @'
+using System;
+using System.Runtime.InteropServices;
+public static class Fg {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+}
+'@
+        Add-Type -TypeDefinition $sig
+        while ($true) {
+            $hwnd = [Fg]::GetForegroundWindow()
+            $fgPid = 0
+            [void][Fg]::GetWindowThreadProcessId($hwnd, [ref]$fgPid)
+            if ($fgPid -ne $scenePid) { $null = $shell.AppActivate($scenePid) }
+            Start-Sleep -Seconds 5
+            if (-not (Get-Process -Id $scenePid -ErrorAction SilentlyContinue)) { break }
+        }
+    } -ArgumentList $scene.Id
+
     $nvCsv = "$results\$id.nvsmi.csv"
     $nvArgs = @('-l','1','--query-gpu=timestamp,utilization.gpu,utilization.encoder,power.draw,clocks.sm,temperature.gpu,memory.used','--format=csv','-f',$nvCsv)
     $nv = Start-Process nvidia-smi -ArgumentList $nvArgs -PassThru -WindowStyle Hidden
@@ -125,6 +150,8 @@ function Run-Pass([int]$cfg, [int]$round, [int]$position) {
     }
 
     Wait-Process -Id $pm.Id -Timeout 240 -ErrorAction SilentlyContinue
+    Stop-Job $fgJob -ErrorAction SilentlyContinue
+    Remove-Job $fgJob -Force -ErrorAction SilentlyContinue
     Stop-Process -Id $scene.Id -Force -ErrorAction SilentlyContinue
     if ($redal) { Stop-Process -Id $redal.Id -Force -ErrorAction SilentlyContinue }
     Stop-Process -Id $nv.Id -Force -ErrorAction SilentlyContinue
