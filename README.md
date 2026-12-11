@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo-dark.png" width="100" alt="Redal logo">
+  <img src="assets/logo-github-dark.png" width="100" alt="Redal logo">
 </p>
 
 <h1 align="center">Redal</h1>
