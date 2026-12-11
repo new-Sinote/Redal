@@ -35,7 +35,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::capture::{self, WgcSource};
+use crate::capture;
 use crate::encoder::{self, Codec, GpuEncoder};
 use crate::gpu::{GpuContext, Nv12Converter};
 use crate::ring::{PacketRing, RingConfig};
@@ -80,6 +80,9 @@ pub struct Options {
     pub audio_enabled: bool,
     pub system_audio: bool,
     pub mic_audio: bool,
+    /// Step 5: record only while a known game session is active (idle otherwise).
+    /// `--manual` and the zero-copy probe disable detection and record unconditionally.
+    pub detect_games: bool,
 }
 
 impl Default for Options {
@@ -96,6 +99,7 @@ impl Default for Options {
             audio_enabled: true,
             system_audio: true,
             mic_audio: true,
+            detect_games: true,
         }
     }
 }
@@ -122,6 +126,7 @@ struct Shared {
     quitting: AtomicBool,
     ring: Mutex<PacketRing>,
     audio_ring: &'static Mutex<crate::audio::AudioRing>,
+    session: std::sync::Arc<crate::detect::SessionState>,
     /// Median WGC frame pull-age (100 ns): how far behind its tick timestamp a captured
     /// frame's content actually is. Audio is shifted by this at save so both tracks
     /// describe the same instant (measured −22 ms flash/beep offset without it).
@@ -180,12 +185,21 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
     let audio_ring: &'static Mutex<crate::audio::AudioRing> = Box::leak(Box::new(Mutex::new(
         crate::audio::AudioRing::for_clip(options.clip_seconds),
     )));
+    let session = std::sync::Arc::new(crate::detect::SessionState::new(!options.detect_games));
+    let detection = if options.detect_games {
+        Some(crate::detect::spawn_detection(std::sync::Arc::clone(
+            &session,
+        )))
+    } else {
+        None
+    };
     let state: &'static Shared = Box::leak(Box::new(Shared {
         hwnd: AtomicIsize::new(0),
         save_busy: AtomicBool::new(false),
         quitting: AtomicBool::new(false),
         ring: Mutex::new(PacketRing::new(ring_config)),
         audio_ring,
+        session,
         audio_shift_100ns: std::sync::atomic::AtomicI64::new(0),
         save_done: done,
         save_failed: failed,
@@ -239,6 +253,7 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
         let audio_enabled = options.audio_enabled;
         let system_audio = options.system_audio;
         let mic_audio = options.mic_audio;
+        let manual = !options.detect_games;
         std::thread::Builder::new()
             .name("recorder".into())
             // Box<dyn Error> is not Send: flatten to a string at the thread boundary.
@@ -251,6 +266,7 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
                         audio_enabled,
                         system_audio,
                         mic_audio,
+                        manual,
                     )
                 })
                 .map_err(|error| error.to_string())
@@ -310,6 +326,9 @@ pub fn run(settings: &encoder::Settings, options: Options) -> Result<()> {
             clip.bytes,
             clip.first_is_keyframe
         );
+    }
+    if let Some(detection) = detection {
+        detection.shutdown();
     }
     Ok(())
 }
@@ -880,6 +899,7 @@ fn recorder_loop(
     audio_enabled: bool,
     system_audio: bool,
     mic_audio: bool,
+    manual: bool,
 ) -> Result<RunStats> {
     unsafe {
         // Without this the device manager cannot hand the device to the MFT.
@@ -892,6 +912,7 @@ fn recorder_loop(
         audio_enabled,
         system_audio,
         mic_audio,
+        manual,
     );
     // The encoder, converter and device are dropped before this point, inside `record`.
     unsafe {
@@ -900,6 +921,11 @@ fn recorder_loop(
     outcome
 }
 
+/// Session loop: wait for a game session, record it, tear down, repeat. In manual mode
+/// the session is permanently active and exactly one session runs (preserving the
+/// zero-copy probe's semantics). Session errors rebuild the pipeline from scratch —
+/// device loss and resolution changes are control flow here, not failures — and bump
+/// the ring generation so a dead stream's packets can never mix into a new clip.
 fn record(
     settings: &encoder::Settings,
     target: Option<&str>,
@@ -907,13 +933,101 @@ fn record(
     audio_enabled: bool,
     system_audio: bool,
     mic_audio: bool,
+    manual: bool,
+) -> Result<RunStats> {
+    let state = shared().ok_or("app state not initialised")?;
+    let mut total = RunStats::default();
+    let mut failures = 0u32;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        state.session.wait_until_active(stop);
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let (_, pid, display) = state.session.snapshot();
+        if let Ok(mut ring) = state.ring.lock() {
+            ring.bump_generation();
+        }
+        if let Some(mut audio_ring) = crate::audio::lock_ring(state.audio_ring) {
+            audio_ring.clear();
+        }
+        if !manual {
+            println!("session   : \"{display}\" (pid {pid}) — recording");
+        }
+        let process_pid = if pid != 0 { Some(pid) } else { None };
+        match record_session(
+            settings,
+            target,
+            stop,
+            audio_enabled,
+            system_audio,
+            mic_audio,
+            manual,
+            process_pid,
+        ) {
+            Ok(stats) => {
+                failures = 0;
+                merge_stats(&mut total, stats);
+            }
+            Err(error) => {
+                if manual {
+                    return Err(error);
+                }
+                failures += 1;
+                println!("session   : rebuild after error #{failures}: {error}");
+                if failures >= 10 {
+                    return Err(error);
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        if manual {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+fn merge_stats(into: &mut RunStats, from: RunStats) {
+    into.elapsed_s += from.elapsed_s;
+    into.captured += from.captured;
+    into.sent += from.sent;
+    into.duplicates += from.duplicates;
+    into.skipped += from.skipped;
+    into.packets += from.packets;
+    into.keyframes += from.keyframes;
+    into.max_gop = into.max_gop.max(from.max_gop);
+    into.bytes += from.bytes;
+    into.pts_span_s = into.pts_span_s.max(from.pts_span_s);
+    into.input_is_our_texture = from.input_is_our_texture;
+    for (dst, src) in into.timings.iter_mut().zip(from.timings.iter()) {
+        *dst += *src;
+    }
+    into.idle_iters += from.idle_iters;
+    into.body_ms += from.body_ms;
+}
+
+// All eight are the session's fixed configuration, threaded through unchanged from
+// `record`; bundling them into a struct would not add information.
+#[allow(clippy::too_many_arguments)]
+fn record_session(
+    settings: &encoder::Settings,
+    target: Option<&str>,
+    stop: &AtomicBool,
+    audio_enabled: bool,
+    system_audio: bool,
+    mic_audio: bool,
+    manual: bool,
+    process_pid: Option<u32>,
 ) -> Result<RunStats> {
     let gpu = GpuContext::new()?;
-    let source = WgcSource::start(&gpu.device, target.or(Some("--monitor")))?;
+    let source = crate::capture::start_capture_source(&gpu.device, target.or(Some("--monitor")))?;
     let converter = Nv12Converter::new(
         &gpu,
-        source.width.max(1) as u32,
-        source.height.max(1) as u32,
+        source.width().max(1) as u32,
+        source.height().max(1) as u32,
         settings.width,
         settings.height,
         settings.fps,
@@ -924,7 +1038,9 @@ fn record(
 
     println!(
         "capture   : {} ({}x{})",
-        source.label, source.width, source.height
+        source.label(),
+        source.width(),
+        source.height()
     );
     println!("encoder   : {}", encoder.name);
     println!("compliance: {}", encoder.compliance.summary());
@@ -951,6 +1067,7 @@ fn record(
             state.audio_ring,
             system_audio,
             mic_audio,
+            process_pid,
         ))
     } else {
         None
@@ -1001,7 +1118,7 @@ fn record(
         let mut age_sum = 0i64;
         let mut age_samples = 0i64;
 
-        while !stop.load(Ordering::SeqCst) {
+        while !stop.load(Ordering::SeqCst) && (manual || state.session.is_active()) {
             let body = Instant::now();
             let phase = Instant::now();
             let pump = encoder.pump(&mut sink)?;
@@ -1020,11 +1137,16 @@ fn record(
                             // it): the frame's content is this old when the tick pulls it.
                             // Average the first 120 after a 2-frame startup warmup, then freeze.
                             if busy.captured >= 2 && age_samples < 120 {
-                                age_sum += crate::audio::qpc_100ns() - compositor_time;
-                                age_samples += 1;
-                                state
-                                    .audio_shift_100ns
-                                    .store(age_sum / age_samples, Ordering::SeqCst);
+                                // Out-of-range ages (zero/stale first-frame timestamps from
+                                // some sources) must not poison the calibration average.
+                                let age = crate::audio::qpc_100ns() - compositor_time;
+                                if (0..10_000_000).contains(&age) {
+                                    age_sum += age;
+                                    age_samples += 1;
+                                    state
+                                        .audio_shift_100ns
+                                        .store(age_sum / age_samples, Ordering::SeqCst);
+                                }
                             }
                             busy.captured += 1;
                             slot = (slot + 1) % converter.slots();

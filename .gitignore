@@ -16,6 +16,9 @@
 /bench/step4clips/
 /bench/step4drift/
 /bench/step4drift-sample.csv
+/bench/fake/
+/bench/check-err.txt
+/bench/dumps/
 /bench/ws-*.log
 /bench/ws-*.err
 

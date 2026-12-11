@@ -16,7 +16,10 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIAdapter, IDXGIDevice, IDXGIOutput,
+    IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
+};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -26,7 +29,8 @@ use windows::Win32::System::WinRT::{
     RO_INIT_MULTITHREADED, RoGetActivationFactory, RoInitialize, RoUninitialize,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextW, IsIconic, IsWindowVisible,
+    EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextW, IsIconic, IsWindow,
+    IsWindowVisible,
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
@@ -83,6 +87,9 @@ pub struct WgcSource {
     pub width: i32,
     pub height: i32,
     pub label: String,
+    /// Captured window (None for monitor): destruction is reported as an error so the
+    /// session loop rebuilds instead of re-submitting the last frame forever.
+    hwnd: Option<HWND>,
 }
 
 impl WgcSource {
@@ -156,6 +163,7 @@ impl WgcSource {
                 width: size.Width,
                 height: size.Height,
                 label,
+                hwnd: if monitor { None } else { Some(hwnd) },
             })
         }
     }
@@ -167,6 +175,11 @@ impl WgcSource {
     /// be read while it is being rewritten.
     pub fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>> {
         unsafe {
+            if let Some(hwnd) = self.hwnd {
+                if !IsWindow(Some(hwnd)).as_bool() {
+                    return Err("capture window was closed".into());
+                }
+            }
             match self.pool.TryGetNextFrame() {
                 Ok(frame) => {
                     let timestamp = frame.SystemRelativeTime()?.duration;
@@ -186,6 +199,116 @@ impl WgcSource {
         self.session.Close()?;
         self.pool.Close()?;
         Ok(())
+    }
+}
+
+/// One capture endpoint behind a trait, so the recorder never learns which API is live.
+pub trait CaptureSource {
+    /// Non-blocking. Newest frame's texture and its presentation timestamp in the
+    /// recorder's QPC epoch (100 ns units), or `None` when nothing new arrived.
+    fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>>;
+    fn width(&self) -> i32;
+    fn height(&self) -> i32;
+    fn label(&self) -> &str;
+    fn close(&self) -> Result<()>;
+}
+
+impl CaptureSource for WgcSource {
+    fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>> {
+        WgcSource::try_next(self)
+    }
+    fn width(&self) -> i32 {
+        self.width
+    }
+    fn height(&self) -> i32 {
+        self.height
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn close(&self) -> Result<()> {
+        WgcSource::close(self)
+    }
+}
+
+/// DXGI Desktop Duplication fallback for the primary output. Used only when WGC cannot
+/// start (the classic case is an exclusive-fullscreen game); never silently preferred.
+/// No cursor composition in v1 — the cursor is not drawn into duplicated frames.
+pub struct DxgiSource {
+    duplication: IDXGIOutputDuplication,
+    width: i32,
+    height: i32,
+    label: String,
+}
+
+impl DxgiSource {
+    pub fn start(device: &ID3D11Device) -> Result<Self> {
+        unsafe {
+            let dxgi_device: IDXGIDevice = device.cast()?;
+            let adapter: IDXGIAdapter = dxgi_device.GetAdapter()?;
+            let output: IDXGIOutput = adapter.EnumOutputs(0)?;
+            let output1: IDXGIOutput1 = output.cast()?;
+            let duplication: IDXGIOutputDuplication = output1.DuplicateOutput(device)?;
+            let desc = output.GetDesc()?;
+            Ok(Self {
+                duplication,
+                width: desc.DesktopCoordinates.right - desc.DesktopCoordinates.left,
+                height: desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top,
+                label: "primary monitor (DXGI duplication)".to_string(),
+            })
+        }
+    }
+}
+
+impl CaptureSource for DxgiSource {
+    fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>> {
+        unsafe {
+            let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource: Option<IDXGIResource> = None;
+            match self
+                .duplication
+                .AcquireNextFrame(0, &mut frame_info, &mut resource)
+            {
+                Ok(()) => {}
+                Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(error) => return Err(error.into()),
+            }
+            let resource = resource.ok_or("duplication returned no resource")?;
+            let texture: ID3D11Texture2D = resource.cast()?;
+            // Release the frame lock immediately; our COM reference keeps the texture alive.
+            let _ = self.duplication.ReleaseFrame();
+            // LastPresentTime is already in the QPC epoch (100 ns units): verified against
+            // QueryPerformanceCounter on the target machine (dxgi-test probe). The very
+            // first frame after duplication starts can carry 0 — callers guard for that.
+            Ok(Some((texture, frame_info.LastPresentTime)))
+        }
+    }
+    fn width(&self) -> i32 {
+        self.width
+    }
+    fn height(&self) -> i32 {
+        self.height
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn close(&self) -> Result<()> {
+        Ok(()) // dropping the duplication releases the output
+    }
+}
+
+/// WGC first, Desktop Duplication as the logged fallback. The recorder calls this per
+/// session, so a failed source is retried from the top on every rebuild.
+pub fn start_capture_source(
+    device: &ID3D11Device,
+    filter: Option<&str>,
+) -> Result<Box<dyn CaptureSource>> {
+    match WgcSource::start(device, filter) {
+        Ok(source) => Ok(Box::new(source)),
+        Err(error) => {
+            println!("capture   : WGC unavailable ({error}); trying Desktop Duplication");
+            Ok(Box::new(DxgiSource::start(device)?))
+        }
     }
 }
 

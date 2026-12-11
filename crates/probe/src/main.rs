@@ -12,6 +12,7 @@
 mod app;
 mod audio;
 mod capture;
+mod detect;
 mod encoder;
 mod gpu;
 mod mf;
@@ -76,6 +77,8 @@ fn main() {
         "zero-copy" => zero_copy(&rest),
         "save" => app::request_save_externally(),
         "audio-tone" => audio_tone(),
+        "dxgi-test" => dxgi_test(),
+        "proc-test" => proc_test(&rest),
         "startup" => app::startup_command(rest.first().map(String::as_str)),
         "help" | "--help" | "-h" => {
             usage();
@@ -171,6 +174,10 @@ fn parse_record(args: &[String]) -> Result<app::Options, Box<dyn Error>> {
                 options.mic_audio = false;
                 index += 1;
             }
+            "--manual" => {
+                options.detect_games = false;
+                index += 1;
+            }
             other => return Err(format!("unknown option: {other}").into()),
         }
     }
@@ -188,6 +195,7 @@ fn zero_copy(args: &[String]) -> Result<(), Box<dyn Error>> {
         ),
         target: args.get(1).cloned(),
         out: Some(PathBuf::from("target/probe-zero.mp4")),
+        detect_games: false,
         ..app::Options::default()
     };
     app::run(&SETTINGS, options)
@@ -230,6 +238,57 @@ fn audio_tone() -> Result<(), Box<dyn Error>> {
     }
     encoder.drain(&mut sink)?;
     println!("packets   : {packets}");
+    Ok(())
+}
+
+/// Standalone Desktop Duplication check: pull frames for ~2 s and report arrival/timestamps.
+fn dxgi_test() -> Result<(), Box<dyn Error>> {
+    capture::with_apartment(|| {
+        let gpu = gpu::GpuContext::new()?;
+        let source = capture::DxgiSource::start(&gpu.device)?;
+        println!(
+            "dxgi      : {} ({}x{})",
+            capture::CaptureSource::label(&source),
+            capture::CaptureSource::width(&source),
+            capture::CaptureSource::height(&source)
+        );
+        let started = std::time::Instant::now();
+        let mut frames = 0u32;
+        let mut first_ts = None;
+        let mut last_ts = 0i64;
+        while started.elapsed() < std::time::Duration::from_secs(2) {
+            if let Some((_texture, ts)) = capture::CaptureSource::try_next(&source)? {
+                if first_ts.is_none() {
+                    first_ts = Some(ts);
+                }
+                last_ts = ts;
+                frames += 1;
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        let span_ms = (last_ts - first_ts.unwrap_or(last_ts)) as f64 / 10_000.0;
+        println!("frames    : {frames} in 2 s, timestamp span {span_ms:.1} ms");
+        println!(
+            "epoch     : last frame vs QPC delta {:.1} ms (first ts {first_ts:?})",
+            (last_ts - audio::qpc_100ns()) as f64 / 10_000.0
+        );
+        Ok(())
+    })
+}
+
+/// Per-process loopback isolation probe: `probe proc-test <pid> [seconds]`.
+fn proc_test(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let pid: u32 = args
+        .first()
+        .and_then(|value| value.parse().ok())
+        .ok_or("usage: proc-test <pid> [seconds]")?;
+    let seconds: u64 = args
+        .get(1)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(4);
+    let packets = capture::with_apartment(|| Ok(audio::probe_process_loopback(pid, seconds)))?;
+    println!("proc-test   : pid {pid} encoded {packets} AAC packets in {seconds} s");
     Ok(())
 }
 

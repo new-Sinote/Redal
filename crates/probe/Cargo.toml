@@ -8,6 +8,9 @@ publish = false
 
 [dependencies]
 muxide = { version = "0.5", default-features = false }
+# Direct dep (same version the `windows` crate re-exports): the `implement!` macro
+# used for COM callback interfaces expands to `windows_core::…` paths.
+windows-core = "0.101"
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -27,6 +30,8 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
+    "Win32_UI_Accessibility",
     "Win32_System_SystemInformation",
     "Win32_System_LibraryLoader",
     "Win32_System_Performance",
@@ -39,3 +44,7 @@ windows = { workspace = true, features = [
     "Graphics_DirectX_Direct3D11",
     "Foundation",
 ] }
+
+# windows-core is only referenced by macro-generated code; machete cannot see it.
+[package.metadata.cargo-machete]
+ignored = ["windows-core"]

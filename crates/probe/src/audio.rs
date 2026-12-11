@@ -4,8 +4,9 @@
 //! The design mirrors the video path's discipline: timestamps come from the capture buffers'
 //! QPC positions rebased to the recorder's T0 (never from arrival time), every queue is bounded,
 //! and a capture failure degrades to "that source is silent" instead of killing the recorder.
-//! Per-process loopback is deliberately not here yet: it needs a target pid, which arrives with
-//! Step 5 game detection.
+//! Per-process loopback (Phase 5 detection supplies the pid) is currently BLOCKED: the
+//! async activation API fail-fasts on the target machine (see the gate report). Sessions
+//! fall back to system loopback, logged.
 #![allow(unsafe_op_in_unsafe_fn)] // the WASAPI / Media Foundation boundary
 
 use std::collections::VecDeque;
@@ -101,6 +102,12 @@ impl AudioRing {
         self.bytes += packet.data.len();
         self.packets.push_back(packet);
         self.evict();
+    }
+
+    /// Drop everything (session boundary: a new stream's timestamps restart at zero).
+    pub fn clear(&mut self) {
+        self.packets.clear();
+        self.bytes = 0;
     }
 
     pub fn snapshot(&self) -> Vec<AudioPacket> {
@@ -316,6 +323,9 @@ impl Converter {
 pub enum SourceKind {
     SystemLoopback,
     Microphone,
+    /// Per-process loopback for the tracked game pid (Step 5); falls back to system
+    /// loopback when activation fails (logged, never fatal to the recorder).
+    ProcessLoopback(u32),
 }
 
 impl SourceKind {
@@ -323,19 +333,20 @@ impl SourceKind {
         match self {
             SourceKind::SystemLoopback => "system-loopback",
             SourceKind::Microphone => "microphone",
+            SourceKind::ProcessLoopback(_) => "process-loopback",
         }
     }
 
     fn flow(self) -> EDataFlow {
         match self {
-            SourceKind::SystemLoopback => eRender,
+            SourceKind::SystemLoopback | SourceKind::ProcessLoopback(_) => eRender,
             SourceKind::Microphone => eCapture,
         }
     }
 
     fn stream_flags(self) -> u32 {
         match self {
-            SourceKind::SystemLoopback => {
+            SourceKind::SystemLoopback | SourceKind::ProcessLoopback(_) => {
                 AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
             }
             SourceKind::Microphone => AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
@@ -361,11 +372,34 @@ fn capture_loop(
     tx: &SyncSender<Chunk>,
 ) -> Result<()> {
     unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            windows::Win32::System::Com::CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = enumerator.GetDefaultAudioEndpoint(kind.flow(), eConsole)?;
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        let mix = client.GetMixFormat()?;
+        // Endpoint acquisition: per-process loopback activates asynchronously and falls
+        // back to the system render endpoint on any failure (logged, never fatal).
+        let open_endpoint = |flow: EDataFlow| -> Result<(IAudioClient, *mut WAVEFORMATEX)> {
+            let enumerator: IMMDeviceEnumerator = windows::Win32::System::Com::CoCreateInstance(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            )?;
+            let device = enumerator.GetDefaultAudioEndpoint(flow, eConsole)?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let mix = client.GetMixFormat()?;
+            Ok((client, mix))
+        };
+        let (client, mix) = match kind {
+            SourceKind::ProcessLoopback(pid) => {
+                // BLOCKED (Step 5): ActivateAudioInterfaceAsync fail-fasts this process
+                // nondeterministically inside COM on the target machine — reproduced
+                // target-independently (explorer.exe too), with macro-generated and
+                // hand-written handlers, on capture/main/dedicated threads. Full evidence
+                // in docs/ai/STEP-5-GATE-REPORT.md. System loopback covers the session.
+                println!(
+                    "audio[{}]: per-process loopback for pid {pid} unavailable (activation blocked); system loopback instead",
+                    kind.label()
+                );
+                open_endpoint(eRender)?
+            }
+            _ => open_endpoint(kind.flow())?,
+        };
         let format = parse_format(mix)?;
         let event = CreateEventW(None, false, false, PCWSTR::null())?;
         let init = client.Initialize(
@@ -824,21 +858,27 @@ pub fn spawn_audio(
     ring: &'static Mutex<AudioRing>,
     system_enabled: bool,
     mic_enabled: bool,
+    process_pid: Option<u32>,
 ) -> (
     Option<std::thread::JoinHandle<()>>,
     Option<std::thread::JoinHandle<()>>,
     std::thread::JoinHandle<()>,
 ) {
     let (tx, rx) = sync_channel::<Chunk>(128);
-    let system = if system_enabled {
+    // With a tracked game, its process loopback replaces the system capture entirely
+    // (cleaner audio, no desktop bleed); without one, system loopback as before. The
+    // capture thread activates its own client (the context that proved reliable).
+    let (game_enabled, game_kind) = match process_pid {
+        Some(pid) => (true, SourceKind::ProcessLoopback(pid)),
+        None => (system_enabled, SourceKind::SystemLoopback),
+    };
+    let system = if game_enabled {
         let sys_tx = tx.clone();
         let stop_sys = Arc::clone(&stop);
         Some(
             std::thread::Builder::new()
                 .name("audio-system".into())
-                .spawn(move || {
-                    capture_thread(SourceKind::SystemLoopback, t0_100ns, stop_sys, sys_tx)
-                })
+                .spawn(move || capture_thread(game_kind, t0_100ns, stop_sys, sys_tx))
                 .expect("spawn system audio thread"),
         )
     } else {
@@ -865,22 +905,13 @@ pub fn spawn_audio(
 }
 
 fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
-    unsafe {
-        let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
-    }
-    // Fail fast: no AAC encoder means no audio pipeline at all. Returning drops `rx`, which
-    // ends both capture threads on their next send instead of leaving them blocked forever.
-    let mut encoder = match AacEncoder::new() {
-        Ok(created) => created,
-        Err(error) => {
-            println!("audio[encoder] : unavailable ({error}); audio stays off");
-            unsafe {
-                let _ = MFShutdown();
-            }
-            return;
-        }
-    };
-    println!("audio[encoder] : {}", encoder.name);
+    // MFStartup and encoder creation are deferred to the first submitted block: doing
+    // either at thread start raced a capture thread's cold mmdevapi activation and
+    // fail-fasted (measured). By the first chunk, activation has necessarily completed,
+    // so creation is serialized after it with no locks. Failure ends the pipeline
+    // (rx drops, captures exit).
+    let mut encoder: Option<AacEncoder> = None;
+    let mut mf_started = false;
     let mut pending: Vec<f32> = Vec::new();
     let mut anchor_pts: Option<i64> = None;
     let mut packets = 0u64;
@@ -894,7 +925,8 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
 
     let flush = |pending: &mut Vec<f32>,
                  anchor_pts: &mut Option<i64>,
-                 encoder: &mut AacEncoder,
+                 encoder: &mut Option<AacEncoder>,
+                 mf_started: &mut bool,
                  sink: &mut dyn FnMut(AudioPacket),
                  final_: bool|
      -> Result<()> {
@@ -905,7 +937,28 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
             let take = remaining.min(BLOCK_FRAMES as i64) as usize;
             let block_pts = anchor_pts.expect("anchored by first chunk");
             let block: Vec<f32> = pending.drain(..take * CHANNELS as usize).collect();
-            encoder.submit(&block, block_pts, sink)?;
+            if encoder.is_none() {
+                if !*mf_started {
+                    unsafe {
+                        let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+                    }
+                    *mf_started = true;
+                }
+                match AacEncoder::new() {
+                    Ok(created) => {
+                        println!("audio[encoder] : {}", created.name);
+                        *encoder = Some(created);
+                    }
+                    Err(error) => {
+                        println!("audio[encoder] : unavailable ({error}); audio stops");
+                        return Err(error);
+                    }
+                }
+            }
+            encoder
+                .as_mut()
+                .expect("just created")
+                .submit(&block, block_pts, sink)?;
             if let Some(anchor) = anchor_pts.as_mut() {
                 *anchor += frames_to_100ns(take as i64);
             }
@@ -920,6 +973,7 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
             &mut pending,
             &mut anchor_pts,
             &mut encoder,
+            &mut mf_started,
             &mut sink,
             false,
         ) {
@@ -927,13 +981,47 @@ fn pipeline_thread(rx: Receiver<Chunk>, ring: &'static Mutex<AudioRing>) {
             break;
         }
     }
-    let _ = flush(&mut pending, &mut anchor_pts, &mut encoder, &mut sink, true);
-    let _ = encoder.drain(&mut sink);
+    let _ = flush(
+        &mut pending,
+        &mut anchor_pts,
+        &mut encoder,
+        &mut mf_started,
+        &mut sink,
+        true,
+    );
+    if let Some(enc) = encoder.as_mut() {
+        let _ = enc.drain(&mut sink);
+    }
     drop(encoder);
-    unsafe {
-        let _ = MFShutdown();
+    if mf_started {
+        unsafe {
+            let _ = MFShutdown();
+        }
     }
     println!("audio[pipe]    : {packets} AAC packets encoded");
+}
+
+/// Isolation probe for Step 5: activate per-process loopback for `pid` and capture for
+/// `seconds`, returning the encoded packet count. Used by `probe proc-test` to separate
+/// activation bugs from session-loop bugs.
+pub fn probe_process_loopback(pid: u32, seconds: u64) -> usize {
+    let ring: &'static Mutex<AudioRing> = Box::leak(Box::new(Mutex::new(AudioRing::for_clip(30))));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (system, _mic, pipeline) = spawn_audio(
+        qpc_100ns(),
+        Arc::clone(&stop),
+        ring,
+        false,
+        false,
+        Some(pid),
+    );
+    std::thread::sleep(Duration::from_secs(seconds));
+    stop.store(true, Ordering::SeqCst);
+    if let Some(thread) = system {
+        let _ = thread.join();
+    }
+    let _ = pipeline.join();
+    ring.lock().map(|guard| guard.stats().1).unwrap_or(0)
 }
 
 /// Mutex guard helper mirroring the video ring's lock-poison tolerance at save sites.
