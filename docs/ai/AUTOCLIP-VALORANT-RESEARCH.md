@@ -288,3 +288,33 @@ are parsed but never emitted; (3) the League Client API is documented by Riot as
 supported for third-party use. Verdict for Redal: adopt its save policy (delay + cooldown +
 per-type toggles) and product shape (session library/editor/share), reject the lockfile-API
 detection lane — pixel lane stays primary. Full item JSON: `valorant-auto-clipping/results/WatchDog.json`.
+
+### Hybrid design (decided 2026-12-14): yellow-border primary + experimental lockfile API
+
+Yes — the two lanes compose cleanly because they fail in opposite ways (vision: geometry/
+patch-fragile, always available from our own frames; API: schema-fragile, exact counters
+*if* the fields exist). Structure:
+
+- **Vision lane (authoritative, ships first):** 4 Hz killfeed-corner sampling from preview
+  frames, yellow-border identity, entry-lifecycle dedup, 4-poll confirmation. Saves clips
+  on its own. This lane alone must pass the spike accuracy gate.
+- **Lockfile API lane (experimental, off by default):** Settings > Auto Clip >
+  "Experimental: Riot Client API" toggle with warning text (unofficial local API, may
+  break, local-only). Roles in order: (1) match/menu gating corroboration, (2) round/score
+  state if the payload actually carries it, (3) kill/death counters **only for fields
+  observed in a runtime schema probe** (see spike step 0). API-only events are logged/
+  bookmarked, never sole-trigger a save in v1.
+- **Fusion:** vision event + API counter increment within ±1 s = high confidence (same
+  save, tagged); vision-only = save (primary path); API-only = debug log until the schema
+  probe proves the fields on the user's client, then optionally save tagged experimental.
+- **Security rules (non-negotiable):** read lockfile at connect time only; password held
+  in memory only, never persisted, never logged; Basic auth only to the lockfile's
+  loopback port; TLS errors tolerated only for chain/name-mismatch on 127.0.0.1/localhost
+  (any other TLS error = fail closed); 1 MB websocket message cap (WatchDog's pattern);
+  no external network; lane auto-disables with a status reason on 401/schema mismatch/
+  client absence — vision continues unaffected.
+- **Spike order:** (0) API schema probe with Riot Client running — dump payload *keys only*
+  (values redacted) from presences/session endpoints on this rig; this settles whether
+  kills/health/roundKills fields exist at all before any detector code trusts them.
+  Lockfile verified present on this rig 2026-12-14 (client not running at check time).
+  (1) Vision range spike as planned. (2) Fusion only if both lanes pass individually.
