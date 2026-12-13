@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/muse-ember-1.1-free",
   "plugins": [
     "@dietrichgebert/ponytail",
     "C:\\Users\\Me\\.config\\opencode\\node_modules\\superpowers"

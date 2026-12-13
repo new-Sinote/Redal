@@ -1,6 +1,7 @@
 ---
 description: Technical research and verification across Microsoft docs, crates, and repositories
 mode: subagent
+model: opencode/muse-ember-1.1-free#high
 permissions:
   - action: edit
     resource: "**"

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+default-run = "probe"
 
 [dependencies]
 muxide = { version = "0.5", default-features = false }
@@ -44,6 +45,10 @@ windows = { workspace = true, features = [
     "Graphics_DirectX_Direct3D11",
     "Foundation",
 ] }
+# No default features: skips eframe's bundled fonts (OFL/Ubuntu) and the
+# clipboard stack (BSL-1.0) so `cargo deny` stays inside the allow-list.
+# The UI loads Segoe UI from C:\Windows\Fonts at runtime instead.
+eframe = { version = "0.32", default-features = false, features = ["glow"] }
 
 # windows-core is only referenced by macro-generated code; machete cannot see it.
 [package.metadata.cargo-machete]

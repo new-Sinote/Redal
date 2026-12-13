@@ -15,9 +15,14 @@ mod capture;
 mod detect;
 mod encoder;
 mod gpu;
+mod library;
 mod mf;
 mod ring;
 mod save;
+// Shared with the lib target (redal-ui uses first_frame); dead in this binary.
+#[allow(dead_code)]
+mod thumb;
+mod trim;
 
 use std::error::Error;
 use std::fs::File;
@@ -80,6 +85,7 @@ fn main() {
         "dxgi-test" => dxgi_test(),
         "proc-test" => proc_test(&rest),
         "startup" => app::startup_command(rest.first().map(String::as_str)),
+        "library" => library_command(&rest),
         "help" | "--help" | "-h" => {
             usage();
             Ok(())
@@ -120,7 +126,192 @@ fn usage() {
     println!("                  [--min-free-mb N]  refuse a save below N MiB free (default 512)");
     println!("  save            ask the running recorder for a clip and wait for the file");
     println!("  startup [on|off]  read or set start-with-Windows (HKCU Run key)");
+    println!("  library [list]    list clips in the clips folder (newest first)");
+    println!("                  [--folder PATH] (default ~/Videos/Redal) [--json]");
+    println!("  library rename <old.mp4> <new-name> [--folder PATH]");
+    println!("  library delete <file.mp4> [--yes] [--folder PATH]  (refuses without --yes)");
+    println!(
+        "  library trim <file.mp4> <start_s> <end_s> [--folder PATH]  lossless, keyframe-snapped"
+    );
+    println!("  library export <file.mp4> <start_s> <end_s> [--folder PATH]  re-encode to <=10 MB");
     println!("  zero-copy [secs]  Step 2 regression: record, then save target/probe-zero.mp4");
+}
+
+/// Step 7 library CLI: the same operations the future UI will drive.
+/// `library [list] [--folder PATH] [--json]`, `library rename <old> <new>`,
+/// `library delete <file> --yes`. Unknown flags are errors, like `record`.
+fn library_command(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut folder: Option<PathBuf> = None;
+    let mut json = false;
+    let mut yes = false;
+    let mut positional: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--folder" => {
+                folder = Some(PathBuf::from(
+                    args.get(index + 1).ok_or("--folder needs a value")?,
+                ));
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--yes" => {
+                yes = true;
+                index += 1;
+            }
+            other if other.starts_with("--") => {
+                return Err(format!("unknown library flag: {other}").into());
+            }
+            other => {
+                positional.push(other.to_string());
+                index += 1;
+            }
+        }
+    }
+    let folder = folder.unwrap_or_else(default_clips_folder);
+
+    match positional.first().map(String::as_str).unwrap_or("list") {
+        "list" => {
+            let clips = library::scan(&folder)?;
+            if json {
+                println!("[");
+                for (i, clip) in clips.iter().enumerate() {
+                    let comma = if i + 1 < clips.len() { "," } else { "" };
+                    println!(
+                        "  {{\"name\":\"{}\",\"path\":\"{}\",\"bytes\":{},\"modified_unix\":{},\"duration_s\":{}}}{}",
+                        json_escape(&clip.name),
+                        json_escape(&clip.path.to_string_lossy()),
+                        clip.bytes,
+                        clip.modified_unix.map_or("null".into(), |v| v.to_string()),
+                        clip.duration_s.map_or("null".into(), |v| format!("{v:.3}")),
+                        comma
+                    );
+                }
+                println!("]");
+            } else {
+                for clip in &clips {
+                    let dur = clip
+                        .duration_s
+                        .map_or_else(|| "?".to_string(), |d| format!("{d:.1}s"));
+                    println!(
+                        "{}\t{}\t{:.1} MiB",
+                        clip.name,
+                        dur,
+                        clip.bytes as f64 / (1024.0 * 1024.0)
+                    );
+                }
+                println!("{} clip(s) in {}", clips.len(), folder.display());
+            }
+            Ok(())
+        }
+        "rename" => {
+            let (old, new) = (
+                positional
+                    .get(1)
+                    .ok_or("rename needs <old.mp4> <new-name>")?,
+                positional
+                    .get(2)
+                    .ok_or("rename needs <old.mp4> <new-name>")?,
+            );
+            let to = library::rename(&folder, old, new)?;
+            println!("renamed -> {}", to.display());
+            Ok(())
+        }
+        "delete" => {
+            let name = positional.get(1).ok_or("delete needs <file.mp4>")?;
+            if !yes {
+                return Err(format!("refusing to delete {name} without --yes").into());
+            }
+            let gone = library::delete(&folder, name)?;
+            println!("deleted {}", gone.display());
+            Ok(())
+        }
+        "trim" => {
+            let (name, start, end) = (
+                positional
+                    .get(1)
+                    .ok_or("trim needs <file.mp4> <start_s> <end_s>")?,
+                positional
+                    .get(2)
+                    .ok_or("trim needs <file.mp4> <start_s> <end_s>")?
+                    .parse::<f64>()?,
+                positional
+                    .get(3)
+                    .ok_or("trim needs <file.mp4> <start_s> <end_s>")?
+                    .parse::<f64>()?,
+            );
+            let input = folder.join(name);
+            let stem = name.strip_suffix(".mp4").unwrap_or(name);
+            let output = folder.join(format!("{stem}-{start}-{end}s.mp4"));
+            let info = trim::trim(&input, &output, start, end)?;
+            println!(
+                "trimmed {}..{}s ({} packets video, {} audio) -> {} ({:.1} MiB)",
+                info.start_s,
+                info.end_s,
+                info.video_packets,
+                info.audio_packets,
+                output.display(),
+                info.output_bytes as f64 / (1024.0 * 1024.0)
+            );
+            Ok(())
+        }
+        "export" => {
+            let (name, start, end) = (
+                positional
+                    .get(1)
+                    .ok_or("export needs <file.mp4> <start_s> <end_s>")?,
+                positional
+                    .get(2)
+                    .ok_or("export needs <file.mp4> <start_s> <end_s>")?
+                    .parse::<f64>()?,
+                positional
+                    .get(3)
+                    .ok_or("export needs <file.mp4> <start_s> <end_s>")?
+                    .parse::<f64>()?,
+            );
+            let input = folder.join(name);
+            let stem = name.strip_suffix(".mp4").unwrap_or(name);
+            let output = folder.join(format!("{stem}-{start}-{end}s-export.mp4"));
+            let info = trim::export_under(&input, &output, start, end, 10_000_000)?;
+            println!(
+                "exported {:.1}s at {:.2} Mbit/s video -> {} ({:.1} MiB{})",
+                info.duration_s,
+                info.video_bitrate as f64 / 1_000_000.0,
+                output.display(),
+                info.output_bytes as f64 / (1024.0 * 1024.0),
+                if info.over_target {
+                    " [OVER 10 MB target]"
+                } else {
+                    ""
+                }
+            );
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown library subcommand: {other} (list|rename|delete|trim|export)"
+        )
+        .into()),
+    }
+}
+
+fn default_clips_folder() -> PathBuf {
+    library::default_folder()
+}
+
+fn json_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Options for `probe record`. Any unknown flag is an error, never a silent default.

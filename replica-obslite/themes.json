@@ -1,0 +1,37 @@
+{
+  "_about": "Recorder-specific themes for replica-entrepreneur/reviews.py, edited from the skill defaults for ObsLite feedback (public GitHub issues, read 2026-12-14).",
+  "request_patterns": [
+    "\\bi wish\\b",
+    "\\bwould be (nice|great|good|helpful)\\b",
+    "\\bwould love\\b",
+    "\\bneed(s)? (a|an|the|to|more)\\b",
+    "\\breally need\\b",
+    "\\bpls add\\b",
+    "\\bfeature request\\b",
+    "\\bability to\\b",
+    "\\bplan to support\\b",
+    "\\blooks much more polished\\b"
+  ],
+  "themes": [
+    {"id": "fullscreen", "label": "Fullscreen games record black or frozen", "kind": "complaint",
+     "patterns": ["tela cheia", "tela preta", "preta a tela", "full ?screen.*(black|frozen|one frame)", "black.*full ?screen"]},
+    {"id": "webcam_first_frames", "label": "Webcam missing from first frames", "kind": "complaint",
+     "patterns": ["webcam.*(first|missing)", "first frames.*webcam", "first 3 frames"]},
+    {"id": "source_layout", "label": "Move/resize/reorder sources; remove not discoverable", "kind": "request",
+     "patterns": ["resize and change order", "move the display capture", "add remove source", "move more stuff"]},
+    {"id": "hotkeys", "label": "Hotkey keys that cannot be assigned; want 2 bindings", "kind": "complaint",
+     "patterns": ["cannot be assigned", "multiple hotkey bindings", "hot ?keys?"]},
+    {"id": "quality_presets", "label": "More recording quality presets", "kind": "request",
+     "patterns": ["quality presets"]},
+    {"id": "language", "label": "More interface languages / RTL", "kind": "request",
+     "patterns": ["language support", "Arabic", "RTL"]},
+    {"id": "icon_similarity", "label": "App icon too similar to another recorder", "kind": "complaint",
+     "patterns": ["icon looks too similar"]},
+    {"id": "platform_support", "label": "Is my Windows version supported", "kind": "request",
+     "patterns": ["support windows 10", "windows 10 anytime"]},
+    {"id": "theme_polish", "label": "Theme looks less polished than OBS alternatives", "kind": "complaint",
+     "patterns": ["looks much more polished", "Acri style"]},
+    {"id": "preview_cost", "label": "Preview costs resources; want it off", "kind": "request",
+     "patterns": ["turn off the preview"]}
+  ]
+}

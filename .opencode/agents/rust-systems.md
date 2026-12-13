@@ -1,6 +1,7 @@
 ---
 description: Advanced Rust systems engineering — ownership, unsafe, FFI, concurrency, bounded queues
 mode: subagent
+model: opencode/flint-v1.1-free
 permissions:
   - action: edit
     resource: "**"

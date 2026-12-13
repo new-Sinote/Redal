@@ -8,6 +8,7 @@ use std::error::Error;
 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_UI4};
 use windows::core::{Interface, PWSTR};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -51,21 +52,55 @@ pub fn encode_h264<F>(
 where
     F: FnMut(Packet<'_>) -> Result<()>,
 {
+    let mut source = |index: u32| unsafe { Ok(Some(make_nv12_sample(width, height, index, fps)?)) };
+    encode_frames_h264(
+        width,
+        height,
+        fps,
+        12_000_000,
+        frames,
+        &mut source,
+        &mut sink,
+    )
+}
+
+/// Encode frames supplied by `source(index) -> Option<IMFSample>` at an
+/// explicit bitrate. `expected_frames` bounds the pump loop and its deadline.
+/// This is the export path; `encode_h264` above is the synthetic probe case.
+pub fn encode_frames_h264<F, G>(
+    width: u32,
+    height: u32,
+    fps: u32,
+    bitrate: u32,
+    expected_frames: u32,
+    source: &mut G,
+    sink: &mut F,
+) -> Result<EncodeStats>
+where
+    F: FnMut(Packet<'_>) -> Result<()>,
+    G: FnMut(u32) -> Result<Option<IMFSample>>,
+{
     unsafe {
         MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
-        let result = encode_inner(width, height, fps, frames, &mut sink);
+        let result = encode_inner(width, height, fps, expected_frames, bitrate, source, sink);
         let _ = MFShutdown();
         result
     }
 }
 
-unsafe fn encode_inner(
+unsafe fn encode_inner<F, G>(
     width: u32,
     height: u32,
     fps: u32,
     frames: u32,
-    sink: &mut dyn FnMut(Packet<'_>) -> Result<()>,
-) -> Result<EncodeStats> {
+    bitrate: u32,
+    source: &mut G,
+    sink: &mut F,
+) -> Result<EncodeStats>
+where
+    F: FnMut(Packet<'_>) -> Result<()>,
+    G: FnMut(u32) -> Result<Option<IMFSample>>,
+{
     let started = std::time::Instant::now();
     let (transform, encoder) = pick_h264_encoder()?;
 
@@ -75,6 +110,10 @@ unsafe fn encode_inner(
     if is_async == 1 {
         attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
     }
+
+    // Zero B-pictures + low latency (mirrors encoder.rs policy): pts == dts,
+    // so the sink can feed muxide in decode order with monotonic stamps.
+    set_zero_bframes(&transform);
 
     // ---- output type: take the MFT's own H.264 type and pin our format ----
     let mut output_type = None;
@@ -91,7 +130,12 @@ unsafe fn encode_inner(
     output_type.SetUINT64(&MF_MT_FRAME_RATE, pack(fps, 1))?;
     output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
     output_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-    output_type.SetUINT32(&MF_MT_AVG_BITRATE, 12_000_000)?;
+    output_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
+    // Mirror the GPU encoder's output pins (encoder.rs): explicit Main
+    // profile + keyframe spacing. The MFT-suggested type alone encodes
+    // with B-pictures on the system-memory path.
+    output_type.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
+    output_type.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, fps)?;
     transform.SetOutputType(0, &output_type, 0)?;
 
     // ---- input type: NV12 at the same geometry ----
@@ -122,11 +166,11 @@ unsafe fn encode_inner(
     let mut packets = 0u32;
     let mut bytes = 0u64;
     let mut end_of_stream_sent = false;
-    let deadline = started + std::time::Duration::from_secs(30);
+    let deadline = started + std::time::Duration::from_secs(u64::from(frames) / 2 + 30);
 
     while packets < frames {
         if std::time::Instant::now() > deadline {
-            return Err(format!("timeout: {packets}/{frames} packets after 30 s").into());
+            return Err(format!("timeout: {packets}/{frames} packets (deadline exceeded)").into());
         }
 
         let event = generator.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(0))?;
@@ -134,9 +178,21 @@ unsafe fn encode_inner(
 
         if kind == METransformNeedInput.0 as u32 {
             if sent < frames {
-                let sample = make_nv12_sample(width, height, sent, fps)?;
-                transform.ProcessInput(0, &sample, 0)?;
-                sent += 1;
+                match source(sent)? {
+                    Some(sample) => {
+                        transform.ProcessInput(0, &sample, 0)?;
+                        sent += 1;
+                    }
+                    None => {
+                        // Source exhausted early: drain what we have; the
+                        // packet-count loop below will time out if short.
+                        if !end_of_stream_sent {
+                            transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
+                            transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
+                            end_of_stream_sent = true;
+                        }
+                    }
+                }
             } else if !end_of_stream_sent {
                 transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
                 transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
@@ -179,6 +235,38 @@ unsafe fn encode_inner(
         elapsed_ms: started.elapsed().as_millis(),
         encoder,
     })
+}
+
+fn variant_ui4(value: u32) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: std::mem::ManuallyDrop::new(VARIANT_0_0 {
+                vt: VT_UI4,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { ulVal: value },
+            }),
+        },
+    }
+}
+
+/// Best-effort codecapi policy (see encoder.rs `set_codecapi`): failures are
+/// ignored here because the sink's monotonic-stamp check will surface a
+/// B-frame-emitting MFT as an error instead of corrupt output.
+unsafe fn set_zero_bframes(transform: &IMFTransform) {
+    let Ok(codecapi) = transform.cast::<ICodecAPI>() else {
+        return;
+    };
+    if codecapi
+        .IsSupported(&CODECAPI_AVEncMPVDefaultBPictureCount)
+        .is_ok()
+    {
+        let _ = codecapi.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &variant_ui4(0));
+    }
+    if codecapi.IsSupported(&CODECAPI_AVLowLatencyMode).is_ok() {
+        let _ = codecapi.SetValue(&CODECAPI_AVLowLatencyMode, &variant_ui4(1));
+    }
 }
 
 /// The encoder can demand a new output type mid-stream; re-apply our geometry to what it offers.
@@ -230,7 +318,7 @@ unsafe fn emit_sample(
 }
 
 /// Annex-B walk: true when the access unit contains an SPS (NAL type 7).
-pub(crate) fn has_sps(annexb: &[u8]) -> bool {
+pub fn has_sps(annexb: &[u8]) -> bool {
     has_nal_type(annexb, 7)
 }
 
@@ -285,6 +373,35 @@ unsafe fn make_nv12_sample(width: u32, height: u32, index: u32, fps: u32) -> Res
     sample.SetSampleTime(index as i64 * 10_000_000 / fps as i64)?;
     sample.SetSampleDuration(10_000_000 / fps as i64)?;
     Ok(sample)
+}
+
+/// Wrap a tight-packed NV12 frame (luma + interleaved chroma, no padding)
+/// as an MF sample stamped `pts_100ns` with `duration_100ns`.
+pub fn make_nv12_sample_from_bytes(
+    width: u32,
+    height: u32,
+    nv12: &[u8],
+    pts_100ns: i64,
+    duration_100ns: i64,
+) -> Result<IMFSample> {
+    let expected = (width * height * 3 / 2) as usize;
+    if nv12.len() < expected {
+        return Err(format!("nv12 frame too small: {} < {expected}", nv12.len()).into());
+    }
+    unsafe {
+        let buffer = MFCreateMemoryBuffer(expected as u32)?;
+        let mut data: *mut u8 = std::ptr::null_mut();
+        buffer.Lock(&mut data, None, None)?;
+        let pixels = std::slice::from_raw_parts_mut(data, expected);
+        pixels.copy_from_slice(&nv12[..expected]);
+        buffer.Unlock()?;
+        buffer.SetCurrentLength(expected as u32)?;
+        let sample = MFCreateSample()?;
+        sample.AddBuffer(&buffer)?;
+        sample.SetSampleTime(pts_100ns)?;
+        sample.SetSampleDuration(duration_100ns)?;
+        Ok(sample)
+    }
 }
 
 /// Pick the hardware H.264 MFT by what it actually is, never by assuming a vendor.

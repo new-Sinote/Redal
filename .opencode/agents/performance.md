@@ -1,6 +1,7 @@
 ---
 description: Performance engineering with real measurements — frame time, CPU/GPU, memory, encode overhead
 mode: subagent
+model: opencode/flint-v1.1-free
 permissions:
   - action: edit
     resource: "**"

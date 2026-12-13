@@ -1,6 +1,7 @@
 ---
 description: Native Windows multimedia engineering — WGC, DXGI, D3D11, Media Foundation, WASAPI, COM/WinRT
 mode: subagent
+model: opencode/flint-v1.1-free
 permissions:
   - action: edit
     resource: "**"

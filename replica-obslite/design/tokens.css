@@ -1,0 +1,21 @@
+/* Redal design tokens — generated from tokens.json (provisional values,
+   see the _about note there). Consumed by the native egui build as Rust
+   constants mirroring these names; this CSS is the portable reference. */
+:root {
+  --color-bg: #191b1f;
+  --color-surface: #24262b;
+  --color-border: #35383f;
+  --color-border-input: #9aa3ad;
+  --color-text: #e9ebee;
+  --color-text-muted: #a7b0ba;
+  --color-accent: #f2a93b; /* replica-brand palette (2026-12-14) */
+  --color-on-accent: #1c1204;
+  --color-danger: #ff6b60;
+  --color-success: #4cc38a;
+  --color-warning: #e8a33d;
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --space-0: 0; --space-1: 4px; --space-2: 8px; --space-3: 12px;
+  --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 64px;
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-pill: 999px;
+}

@@ -1,6 +1,7 @@
 ---
 description: Independent read-only code review — correctness, regressions, unsafe, concurrency, tests
 mode: subagent
+model: opencode/deepseek-v4.1-flash-free#high
 permissions:
   - action: edit
     resource: "**"

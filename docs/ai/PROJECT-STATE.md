@@ -9,8 +9,13 @@ Build the Redal Windows media clipper in gated steps. Steps 0–3.5, **Step 4 (a
 Step 5 (detection/sessions/recovery/DXGI) are implemented** (`7a5bbff`; per-process
 loopback BLOCKED — activation API fail-fasts, see `docs/ai/STEP-5-GATE-REPORT.md`).
 **Step 6 (performance gate) IN PROGRESS** — method approved + amended
-(`docs/ai/STEP-6-METHOD.md`), thresholds locked pre-run; Phase B/C/D executing.
-Step 7 not started.
+(`docs/ai/STEP-6-METHOD.md`), thresholds locked pre-run; Phases B/D complete,
+Phase C soak (3 h) running since 2026-12-13 (`bench/step6soak/`).
+**Step 7 IMPLEMENTED except its runtime gate measurement** (see
+`docs/ai/STEP-7-REPORT.md`): library data layer + CLI, `redal-ui` egui binary
+(separate process, folder + named-events IPC), lossless keyframe trim,
+≤10 MB re-encode export. Gate number (close UI → memory freed, service
+unaffected) owed once the soak ends.
 Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
