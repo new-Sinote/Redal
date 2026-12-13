@@ -33,11 +33,11 @@ pub struct Packet<'a> {
 }
 
 /// Media Foundation packs two 32-bit values into one UINT64 attribute.
-pub(crate) fn pack(high: u32, low: u32) -> u64 {
+pub fn pack(high: u32, low: u32) -> u64 {
     ((high as u64) << 32) | low as u64
 }
 
-pub(crate) fn unpack(value: u64) -> (u32, u32) {
+pub fn unpack(value: u64) -> (u32, u32) {
     ((value >> 32) as u32, value as u32)
 }
 
@@ -339,7 +339,7 @@ fn has_nal_type(annexb: &[u8], nal_type: u8) -> bool {
 }
 
 /// Annex-B walk: true when the access unit contains an IDR slice (NAL type 5).
-pub(crate) fn has_idr(annexb: &[u8]) -> bool {
+pub fn has_idr(annexb: &[u8]) -> bool {
     has_nal_type(annexb, 5)
 }
 
@@ -410,7 +410,12 @@ pub(crate) unsafe fn pick_h264_encoder() -> Result<(IMFTransform, String)> {
 }
 
 /// Pick the hardware encoder whose friendly name contains `fragment`.
-pub(crate) unsafe fn pick_encoder(fragment: &str) -> Result<(IMFTransform, String)> {
+///
+/// # Safety
+/// COM boundary: the MFT enumeration/activation calls run on this thread
+/// with the process COM state initialized; the friendly name is freed
+/// with CoTaskMemFree.
+pub unsafe fn pick_encoder(fragment: &str) -> Result<(IMFTransform, String)> {
     let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
     let mut count: u32 = 0;
     MFTEnumEx(
@@ -437,11 +442,11 @@ pub(crate) unsafe fn pick_encoder(fragment: &str) -> Result<(IMFTransform, Strin
             let friendly = name.to_string().unwrap_or_default();
             CoTaskMemFree(Some(name.0 as *const _));
 
-            if friendly.contains(fragment) {
-                if let Ok(transform) = activate.ActivateObject::<IMFTransform>() {
-                    chosen = Some((transform, friendly));
-                    break;
-                }
+            if friendly.contains(fragment)
+                && let Ok(transform) = activate.ActivateObject::<IMFTransform>()
+            {
+                chosen = Some((transform, friendly));
+                break;
             }
         }
         CoTaskMemFree(Some(activates as *const _));

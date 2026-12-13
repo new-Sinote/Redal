@@ -15,20 +15,18 @@ mod capture;
 mod detect;
 mod encoder;
 mod gpu;
-mod library;
-mod mf;
 mod ring;
 mod save;
-// Shared with the lib target (redal-ui uses first_frame); dead in this binary.
-#[allow(dead_code)]
-mod thumb;
-mod trim;
 
 use std::error::Error;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+// Clip modules moved to the redal-clips crate; these names keep the
+// `library::` / `trim::` / `mf::` call sites unchanged.
+use redal_clips::{library, mf, trim};
 
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_DECODER, D3D11_BIND_RENDER_TARGET, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,

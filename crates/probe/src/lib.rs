@@ -1,8 +1,6 @@
 //! Library surface shared by the `probe` binary and the `redal-ui` binary.
-//! The recorder modules stay in the binary for now; Step 7 moves them here
-//! only when the UI needs them (it talks to the recorder via named events).
+//! The clip modules moved to the `redal-clips` crate; they are re-exported
+//! here so existing `probe::library`, `probe::mf`, `probe::thumb`, and
+//! `probe::trim` paths keep working.
 
-pub mod library;
-pub mod mf;
-pub mod thumb;
-pub mod trim;
+pub use redal_clips::{library, mf, thumb, trim};

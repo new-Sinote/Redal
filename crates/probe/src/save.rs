@@ -108,10 +108,10 @@ pub fn write_clip(
             continue;
         }
         let seconds = ((effective_pts - base).max(0) as f64) / 10_000_000.0;
-        if let Some((last_seconds, _)) = audio_slice.last() {
-            if seconds < *last_seconds {
-                continue;
-            }
+        if let Some((last_seconds, _)) = audio_slice.last()
+            && seconds < *last_seconds
+        {
+            continue;
         }
         audio_slice.push((seconds, packet.data.as_slice()));
     }

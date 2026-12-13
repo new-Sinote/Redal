@@ -56,12 +56,12 @@ impl LibraryUi {
             Ok(clips) => {
                 self.clips = clips;
                 // Keep the selection if the clip still exists; else select nothing.
-                if let Some(name) = &self.selected {
-                    if !self.clips.iter().any(|c| &c.name == name) {
-                        self.selected = None;
-                        self.rename_text.clear();
-                        self.delete_armed = false;
-                    }
+                if let Some(name) = &self.selected
+                    && !self.clips.iter().any(|c| &c.name == name)
+                {
+                    self.selected = None;
+                    self.rename_text.clear();
+                    self.delete_armed = false;
                 }
             }
             Err(error) => {
@@ -77,11 +77,11 @@ impl LibraryUi {
         self.delete_armed = false;
         self.trim_start.clear();
         self.trim_end.clear();
-        if let Some(clip) = self.clips.iter().find(|c| c.name == name) {
-            if let Some(d) = clip.duration_s {
-                self.trim_start = "0".into();
-                self.trim_end = format!("{d:.1}");
-            }
+        if let Some(clip) = self.clips.iter().find(|c| c.name == name)
+            && let Some(d) = clip.duration_s
+        {
+            self.trim_start = "0".into();
+            self.trim_end = format!("{d:.1}");
         }
     }
 
@@ -463,10 +463,10 @@ fn main() -> eframe::Result {
         .map(PathBuf::from)
         .unwrap_or_else(library::default_folder);
     while let Some(arg) = args.next() {
-        if arg == "--folder" {
-            if let Some(value) = args.next() {
-                folder = PathBuf::from(value);
-            }
+        if arg == "--folder"
+            && let Some(value) = args.next()
+        {
+            folder = PathBuf::from(value);
         }
     }
 

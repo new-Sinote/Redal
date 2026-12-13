@@ -380,10 +380,10 @@ fn message_loop(request: &KernelHandle, seconds: Option<f64>) -> Result<()> {
     loop {
         let mut message = MSG::default();
         while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
-            if message.message == WM_QUIT {
-                if let Some(state) = shared() {
-                    state.quitting.store(true, Ordering::SeqCst);
-                }
+            if message.message == WM_QUIT
+                && let Some(state) = shared()
+            {
+                state.quitting.store(true, Ordering::SeqCst);
             }
             unsafe {
                 let _ = TranslateMessage(&message);
@@ -465,14 +465,14 @@ fn request_save() {
 }
 
 fn save_now(state: &'static Shared) -> Result<SavedClip> {
-    if let Some(free) = save::free_mb() {
-        if free < state.config.min_free_mb {
-            return Err(format!(
-                "only {free} MiB of free memory, the floor is {} MiB",
-                state.config.min_free_mb
-            )
-            .into());
-        }
+    if let Some(free) = save::free_mb()
+        && free < state.config.min_free_mb
+    {
+        return Err(format!(
+            "only {free} MiB of free memory, the floor is {} MiB",
+            state.config.min_free_mb
+        )
+        .into());
     }
     // Take the snapshot and release the lock immediately: the mux runs on this thread only.
     let snapshot = state

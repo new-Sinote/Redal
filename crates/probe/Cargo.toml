@@ -8,6 +8,7 @@ publish = false
 default-run = "probe"
 
 [dependencies]
+redal-clips = { path = "../redal-clips", version = "0.1.0" }
 muxide = { version = "0.5", default-features = false }
 # Direct dep (same version the `windows` crate re-exports): the `implement!` macro
 # used for COM callback interfaces expands to `windows_core::…` paths.

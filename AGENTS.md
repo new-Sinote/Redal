@@ -12,7 +12,29 @@ anything — no `question` tool, no confirmation prompts, no blocking on input. 
 work needs is made autonomously: pick the recommended option, record it in `docs/ai/PROJECT-STATE.md`
 or the phase report, and continue. If a step fails, try the next-best approach; never stop to ask.
 Work the active goal until it is met, then run `shutdown /s /t 45` as the final action. Never end a
-turn early just because a sub-step finished.
+turn early just because a sub-step finished. **Shutdown is the LAST action of the finished run
+only: never shut down (or restart) on partial completion** — everything in the persistent goal
+below must be implemented and verified first; the app must be in its final, tested state when
+the machine goes down (user emphasis 2026-12-14: "shut down after u finish EVERYTHING, the app
+should be perfect when u shutdown").
+
+**Persistent goal (user-set 2026-12-14; survives compaction, restarts, and usage exhaustion):**
+finish Redal — implement all v1 features (replay-first recorder on the ObsLite engine, library /
+lossless trim / ≤10 MB export in the app UI, yellow-border Valorant auto-clip with the lockfile
+API lane experimental and off by default, tray/hotkeys/settings), test properly without Valorant
+using suitable substitutes (synthetic killfeed window, substitute audio apps, synthetic moving
+scene), maximize performance by measurement without sacrificing features, full gates green,
+`prototype/redal.exe` updated, report written; then restart and shut down the PC. On any resume:
+read `docs/ai/PROJECT-STATE.md`, continue from its next action, and do not redefine or shrink
+this goal. Medal may be opened on this machine for UI/reference screenshots when needed
+(reference only, never shipped assets).
+
+**Agent-failure recovery (user-set 2026-12-14):** specialists carry the implementation work
+(each has its own pinned model). If a subagent fails, times out, returns nothing, or usage runs
+out mid-task: **restart it** (follow up the same session) or launch a fresh one with the same
+bounded brief — and keep going. Do not silently absorb specialist work into the parent session
+as a substitute; the parent orchestrates, integrates, and verifies. Still exactly one subagent
+per turn (§4 reliability rules); a failed launch is retried, not worked around inline.
 
 ## 1. You are an orchestrator
 

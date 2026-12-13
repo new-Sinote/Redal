@@ -497,10 +497,10 @@ impl AacEncoder {
             let (transform, name) = pick_aac_encoder()?;
             // GetAttributes returns E_NOTIMPL on this MFT; absence of attributes just means
             // "assume synchronous until the event-generator cast below says otherwise".
-            if let Ok(attributes) = transform.GetAttributes() {
-                if attributes.GetUINT32(&MF_TRANSFORM_ASYNC).unwrap_or(0) == 1 {
-                    attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
-                }
+            if let Ok(attributes) = transform.GetAttributes()
+                && attributes.GetUINT32(&MF_TRANSFORM_ASYNC).unwrap_or(0) == 1
+            {
+                attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
             }
             let output_type = build_aac_output_type(&transform)?;
             transform
@@ -795,11 +795,11 @@ unsafe fn pick_aac_encoder() -> Result<(IMFTransform, String)> {
             }
             let friendly = name.to_string().unwrap_or_default();
             CoTaskMemFree(Some(name.0 as *const _));
-            if friendly.contains("AAC") {
-                if let Ok(transform) = activate.ActivateObject::<IMFTransform>() {
-                    chosen = Some((transform, friendly));
-                    break;
-                }
+            if friendly.contains("AAC")
+                && let Ok(transform) = activate.ActivateObject::<IMFTransform>()
+            {
+                chosen = Some((transform, friendly));
+                break;
             }
         }
         CoTaskMemFree(Some(activates as *const _));

@@ -175,10 +175,10 @@ impl WgcSource {
     /// be read while it is being rewritten.
     pub fn try_next(&self) -> Result<Option<(ID3D11Texture2D, i64)>> {
         unsafe {
-            if let Some(hwnd) = self.hwnd {
-                if !IsWindow(Some(hwnd)).as_bool() {
-                    return Err("capture window was closed".into());
-                }
+            if let Some(hwnd) = self.hwnd
+                && !IsWindow(Some(hwnd)).as_bool()
+            {
+                return Err("capture window was closed".into());
             }
             match self.pool.TryGetNextFrame() {
                 Ok(frame) => {

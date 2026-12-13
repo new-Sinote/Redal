@@ -492,10 +492,11 @@ unsafe fn detection_loop(
         }
         // Drain to the latest foreground pid (auto-reset wake coalesces bursts).
         let pid = FG_PID.load(Ordering::SeqCst);
-        if pid != 0 && pid != tracked_pid {
-            if let Some(activated) = maybe_activate(&state, pid, wake_raw) {
-                tracked_pid = activated;
-            }
+        if pid != 0
+            && pid != tracked_pid
+            && let Some(activated) = maybe_activate(&state, pid, wake_raw)
+        {
+            tracked_pid = activated;
         }
     }
 }

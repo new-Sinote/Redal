@@ -33,6 +33,14 @@ Deep-research v2 (same day, Weizhena research skill + Agent Reach 1.6.2 installe
 `valorant-auto-clipping/report.md` (13 items incl. WatchDog local-API lane, validator 13/13). Corrections: Segra detector
 compiled-out at HEAD; Clipit/OwnClips/Aditor converge on 4 fps yellow-border killfeed +
 round-end save; Reddit reachable via Agent Reach public-web search (direct reads 403).
+**Finish-the-app run (2026-12-14, user away, autonomous):** implement all v1 features into the
+ObsLite-based Redal (library/trim/export UI over clips folder, yellow-border auto-clip +
+experimental lockfile lane off by default), test without Valorant using substitutes (synthetic
+killfeed window, substitute audio apps, synthetic moving scene), maximize performance with
+A/B measurements (baseline: buffer-running 9.6% core at 1440p60 busy screen, `BASELINE.md`),
+full gates, then restart + shutdown at completion per overnight rule. Work order: workspace
+integration (`redal-clips` seam) → library/trim/export in engine UI → auto-clip detector →
+per-app audio substitute test → crash-repair test → perf A/B + defaults → soak → final report.
 Earlier history: Steps 0–3.5, Step 4 (audio) and Step 5 (detection/sessions/recovery/DXGI)
 implemented (`7a5bbff`; per-process loopback BLOCKED in our probe — `STEP-5-GATE-REPORT.md`);
 Step 7 library + `redal-ui` + lossless trim + ≤10 MB export implemented (`STEP-7-REPORT.md`).
