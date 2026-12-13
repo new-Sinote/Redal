@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "WatchDog",
+    "category": "Open-source recorder (WPF app embedding OBS libobs in-process)",
+    "type_realtime_or_offline": "Real-time: 120 s replay buffer (F9), session recording, highlight auto-clips for CS2/Valorant/Overwatch 2/Rainbow Six Siege X",
+    "license_or_source": "GPL-2.0 (LICENSE in repo); source public at https://github.com/thrtn70/WatchDog; formerly TikrClpr",
+    "maturity_evidence": "5 stars, 0 forks (GitHub search 2026-12-14); releases to v1.4.2 prep at HEAD 30f6856; CI workflows, xUnit unit + integration tests with fake capture backend; hardware qualification manual per release candidate",
+    "official_url": "https://github.com/thrtn70/WatchDog"
+  },
+  "technical_features": {
+    "detection_signals": "Valorant: reads Riot Client lockfile (%LocalAppData%\\Riot Games\\Riot Client\\Config\\lockfile, name:pid:port:password:protocol), Basic auth riot:<password> to loopback API, WebSocket subscribe with HTTP polling fallback (GET /chat/v4/presences every 1 s); snapshots diffed - kills increase = Kill, RoundKills crossing 5 = Ace (priority over Multikill), >=3 = Multikill, health >0 -> 0 = Death, spikePlanted false->true = BombPlant, roundPhase combat/shopping -> end with score change = RoundWin/RoundLoss, matchPhase -> completed = MatchWin/MatchLoss, -> in_progress = MatchStarted. Fallback for other games: YAMNet ONNX audio detector on WASAPI loopback, 0.975 s windows",
+    "identity_signal": "Implicit: lockfile session belongs to the local player account; no vision/name identity needed if payload fields exist",
+    "data_source": "Riot Client local API over loopback HTTPS/WSS (self-signed cert tolerated only for 127.0.0.1/localhost) using client-issued lockfile credentials; recording via bundled OBS engine. No game memory, injection, or input synthesis in detector or recorder paths read",
+    "events_covered": "Kill, Multikill (3+ round kills), Ace, Death, BombPlant (spike planted), RoundWin, RoundLoss, MatchWin, MatchLoss, MatchStarted; assists parsed but unused by detector; no Knife Kill, First Blood, Clutch, Thrifty, Flawless",
+    "round_state_source": "roundPhase/matchPhase/teamScore/enemyScore fields parsed from the same local-API payloads (flat or nested player/match/round shapes)",
+    "save_decision_timing": "HighlightClipService waits a configurable PostEventDelaySeconds, then saves the replay buffer and indexes clip with highlight metadata; CooldownSeconds suppresses repeat saves; per-type enablement in Highlights settings",
+    "hud_geometry_scope": "None for Valorant detection (no vision lane); brittleness instead sits in the assumed payload schema (flat kills/health/roundKills/spikePlanted fields) which matches no documented Riot presence/LCD shape found in research and has no captured real-payload fixture in tests (synthetic hand-written JSON only)",
+    "platform_dependencies": "Bundled OBS 31 runtime + ffmpeg, Riot Client running (lockfile), ONNX YAMNet model download for audio fallback, NVENC or x264 encoders (no automatic fallback)"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Event fires on payload arrival (WebSocket push or 1 s poll); clip correctness relies on replay buffer length (120 s default) covering the event after post-event delay; no measured sync published [uncertain]",
+    "false_positive_controls": "Previous-state null guard (first snapshot never fires), Ace-over-Multikill priority to avoid double-fire, configurable cooldown between saves; no killfeed-style dedup needed because counters are monotonic within match [uncertain against real payload resets]",
+    "measured_accuracy_evidence": "Unit tests cover detector diffing and parser on synthetic states/payloads only (ValorantHighlightDetectorTests, ValorantEventParserTests with hand-written JSON); no captured real Riot payload fixture and no precision/recall publication found in repo",
+    "performance_cost": "Detector negligible (WebSocket or 1 Hz poll); recorder cost is OBS-in-process x264/NVENC; no published numbers in fetched material [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped product (installer + portable releases, signed update manifest); Valorant listed as supported with lockfile auto-read and no setup in README; real-API efficacy of the kill/death fields is unverified from repo evidence alone",
+    "relevance_to_redal": "Closest product-shape analogue (tray recorder, session-grouped library, editor, Discord webhook share, highlight settings with delay/cooldown/per-type toggles - adopt that save policy). Reject its detection lane for Redal: lockfile-credential local API with an assumed schema is the fragile/grey path (Aditor uses same API only for match splitting). Our lane stays pixel-based; WatchDog's diffusion model (state diff -> delayed buffer save -> cooldown) maps 1:1 onto our event bus design"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "No memory/injection/input in paths read. Residual exposure: unofficial Riot Client local API with client credentials - Riot documents the League Client API as not officially supported for third-party use with no guarantees; same posture expected here. Presence/LCD documented shapes do not contain the parsed kill/health fields, so either an undocumented payload exists or those events rarely fire - unresolved from repo evidence",
+    "license_reuse_for_redal": "GPL-2.0, same family as Redal workspace license, but C#/OBS architecture is not reusable in our Rust engine; patterns only",
+    "key_limitations": "Assumed payload schema without real fixtures; assists parsed but never emitted; NVENC path unverified with no automatic fallback (x264 manual); OBS in-process means libobs crash kills the app; 5-star adoption despite polished surface"
+  },
+  "uncertain": ["timestamp_accuracy", "round_state_source", "measured_accuracy_evidence", "performance_cost", "false_positive_controls"]
+}

@@ -44,3 +44,6 @@ items:
   - name: "Ascent automatic recorder"
     category: "Closed session recorder"
     description: "jpit10 Ascent: auto-records at match start, stops at match end for VOD review/clipping, no Overwolf; assess match-boundary detection method if publicly documented, else mark unknown"
+  - name: "WatchDog"
+    category: "Open-source recorder (WPF + embedded OBS, GPL-2.0)"
+    description: "thrtn70/WatchDog: Valorant highlight detection via Riot Client lockfile local API (WebSocket + /chat/v4/presences polling fallback), state-diff events (Kill/Multikill/Ace/Death/BombPlant/RoundWin/Loss/MatchWin/Loss), delayed replay-buffer save with cooldown; AI YAMNet audio fallback for other games. Assess payload-schema assumptions vs documented Riot shapes"

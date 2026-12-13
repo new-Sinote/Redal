@@ -274,3 +274,17 @@ Corrections and new evidence over the v1 body above:
 Net effect on the recommendation: unchanged lane choice, sharpened constants — sample the
 corner at ~4 Hz, yellow-border identity, 4-poll confirmation, round-end deferred save,
 scoreboard digits for round state, audio demoted to optional timing refinement.
+
+**WatchDog (thrtn70/WatchDog, GPL-2.0, WPF + embedded libobs, 5★) — the local-API lane,
+read at source 2026-12-14:** detects Valorant events by diffing Riot Client local-API state
+snapshots (lockfile port + `riot:` password, WebSocket with `/chat/v4/presences` 1 s polling
+fallback): kills ↑ = Kill, roundKills ≥5 = Ace (priority over Multikill ≥3), health →0 = Death,
+spikePlanted ↑ = BombPlant, roundPhase →end + score Δ = RoundWin/Loss, matchPhase completed =
+MatchWin/Loss; clips save after a configurable post-event delay with cooldown. Three cautions
+before treating it as proven: (1) its parser expects flat/nested fields (`kills`, `health`,
+`roundKills`, `spikePlanted`) that match **no documented** Riot presence/LCD shape — tests use
+hand-written synthetic JSON, no captured real payload fixture exists in the repo; (2) assists
+are parsed but never emitted; (3) the League Client API is documented by Riot as not officially
+supported for third-party use. Verdict for Redal: adopt its save policy (delay + cooldown +
+per-type toggles) and product shape (session library/editor/share), reject the lockfile-API
+detection lane — pixel lane stays primary. Full item JSON: `valorant-auto-clipping/results/WatchDog.json`.
