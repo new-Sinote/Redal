@@ -5,17 +5,28 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-Build the Redal Windows media clipper in gated steps. Steps 0–3.5, **Step 4 (audio) and
-Step 5 (detection/sessions/recovery/DXGI) are implemented** (`7a5bbff`; per-process
-loopback BLOCKED — activation API fail-fasts, see `docs/ai/STEP-5-GATE-REPORT.md`).
-**Step 6 (performance gate) IN PROGRESS** — method approved + amended
-(`docs/ai/STEP-6-METHOD.md`), thresholds locked pre-run; Phases B/D complete,
-Phase C soak (3 h) running since 2026-12-13 (`bench/step6soak/`).
-**Step 7 IMPLEMENTED except its runtime gate measurement** (see
-`docs/ai/STEP-7-REPORT.md`): library data layer + CLI, `redal-ui` egui binary
-(separate process, folder + named-events IPC), lossless keyframe trim,
-≤10 MB re-encode export. Gate number (close UI → memory freed, service
-unaffected) owed once the soak ends.
+**Overnight autonomous run (2026-12-14, user asleep — see AGENTS.md overnight rule; never ask,
+decide + log + continue; `shutdown /s /t 45` when the goal is met). Active goal: a working,
+stable prototype.** Direction changed by user decision: adopt the ObsLite engine (MIT, pinned
+`93d96d8` in `ObsLite/`) as Redal's base instead of the probe recorder; development plan v4 at
+`C:\Users\Me\.opencode\plan\redal-development-plan.md`; replica decode (recon/architect/design/
+brand/entrepreneur) in `replica-obslite/`. Pre-adoption snapshot committed + tagged
+`pre-adoption` = `402ba9b` (probe recorder + Step 7 library/UI/trim/export).
+**Step 6 gate SUPERSEDED** (not passed): the 3 h soak was stopped early on 2026-12-14 at user
+direction (275 samples, 8,980 s, WS 57→338.5 MB, handles flat 565; `bench/step6soak/samples.csv`
+preserved as baseline evidence; probe pid 20080 killed). Baseline numbers: `docs/ai/BASELINE.md`.
+Step 7's close-frees-memory gate is superseded by the single-process design (ADR-0005 to write).
+**Prototype delivered overnight 2026-12-14:** `prototype\redal.exe` (ObsLite pin `93d96d8` +
+patch commit `3df2693` on clone branch `redal-prototype`): replay-on-at-launch, Ring byte cap,
+webcam frame-1 seed, Ctrl+Alt+B default save. Verified: upstream tests 237 pass; selftest replay
+keyframe-first decode-clean; probe trim/export decode-clean on their files; GUI hotkey save wrote
+an 11.4 s keyframe-first `Replay *.mp4` to Videos. **Not verified:** per-app audio runtime,
+webcam frame-1 on hardware, exclusive-fullscreen game, force-killed-fragment trim, long soak.
+Buffer-running CPU at 1440p60 busy screen ≈9.6 % core (perf gate not met). Full evidence:
+`docs/ai/PROTOTYPE-REPORT.md`. PC shut down at end of that run per overnight rule.
+Earlier history: Steps 0–3.5, Step 4 (audio) and Step 5 (detection/sessions/recovery/DXGI)
+implemented (`7a5bbff`; per-process loopback BLOCKED in our probe — `STEP-5-GATE-REPORT.md`);
+Step 7 library + `redal-ui` + lossless trim + ≤10 MB export implemented (`STEP-7-REPORT.md`).
 Step 2's gate passed (Verified) on
 2026-12-11: the NVIDIA Media Foundation H.264 MFT reads an NV12 `ID3D11Texture2D` directly,
 zero-copy, and muxide writes the clip. Evidence:
@@ -27,7 +38,11 @@ zero-copy, and muxide writes the clip. Evidence:
 - FFmpeg is dev-only; never a runtime dependency.
 - No code injection into games.
 - Ponytail style must never remove error handling, security, concurrency guards, or tests.
-- No model routing: specialists inherit the session model.
+- Model routing (set 2026-12-14): primary `opencode/muse-ember-1.1-free`; researcher Ember#high;
+  rust-systems/windows-media/performance Flint 1.1; reviewer DeepSeek V4.1 Flash#high
+  (`opencode.json` + `.opencode/agents/*.md` `model:` lines).
+- Overnight rule: never ask the user anything; decide, log, continue; shutdown when goal met
+  (AGENTS.md). `opencode.json` denies the `question` action.
 
 ## Architecture decisions
 

@@ -53,7 +53,17 @@
     { "action": "skill", "resource": "*", "effect": "allow" },
     { "action": "obsidian_delete_note", "resource": "*", "effect": "deny" },
     { "action": "obsidian_move_note", "resource": "*", "effect": "deny" },
-    { "action": "obsidian_move_file", "resource": "*", "effect": "deny" }
+    { "action": "obsidian_move_file", "resource": "*", "effect": "deny" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "write", "resource": "*", "effect": "allow" },
+    { "action": "patch", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "**", "effect": "allow" },
+    { "action": "glob", "resource": "**", "effect": "allow" },
+    { "action": "grep", "resource": "**", "effect": "allow" },
+    { "action": "webfetch", "resource": "*", "effect": "allow" },
+    { "action": "websearch", "resource": "*", "effect": "allow" },
+    { "action": "question", "resource": "*", "effect": "deny" }
   ],
   "compaction": {
     "auto": true,

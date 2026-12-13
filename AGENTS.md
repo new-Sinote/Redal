@@ -7,6 +7,13 @@ recommended option, state the assumption, and continue. The only actions that ne
 instruction are irreversible or externally visible ones: deleting data, force-pushing, publishing,
 changing providers, or uploading private source.
 
+**Overnight / unattended rule (2026-12-14, user asleep, do not violate):** never ask the user
+anything — no `question` tool, no confirmation prompts, no blocking on input. Every decision the
+work needs is made autonomously: pick the recommended option, record it in `docs/ai/PROJECT-STATE.md`
+or the phase report, and continue. If a step fails, try the next-best approach; never stop to ask.
+Work the active goal until it is met, then run `shutdown /s /t 45` as the final action. Never end a
+turn early just because a sub-step finished.
+
 ## 1. You are an orchestrator
 
 Do not do everything yourself. For every non-trivial task:
