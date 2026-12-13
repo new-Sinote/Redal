@@ -24,6 +24,11 @@ an 11.4 s keyframe-first `Replay *.mp4` to Videos. **Not verified:** per-app aud
 webcam frame-1 on hardware, exclusive-fullscreen game, force-killed-fragment trim, long soak.
 Buffer-running CPU at 1440p60 busy screen ≈9.6 % core (perf gate not met). Full evidence:
 `docs/ai/PROTOTYPE-REPORT.md`. PC shut down at end of that run per overnight rule.
+**Auto-clip research (2026-12-14, user-requested, not in v1 scope):**
+`docs/ai/AUTOCLIP-VALORANT-RESEARCH.md` — recommendation: killfeed/HUD vision on existing
+preview frames fused with per-app audio cues → range-save from the Ring; Riot has no Valorant
+Live Client Data API or timeline endpoint, memory access blocked Oct 2026, internal-client
+endpoints rejected. Spike in range first when scheduled (goal-queue after stability gates).
 Earlier history: Steps 0–3.5, Step 4 (audio) and Step 5 (detection/sessions/recovery/DXGI)
 implemented (`7a5bbff`; per-process loopback BLOCKED in our probe — `STEP-5-GATE-REPORT.md`);
 Step 7 library + `redal-ui` + lossless trim + ≤10 MB export implemented (`STEP-7-REPORT.md`).
