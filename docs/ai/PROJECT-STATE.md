@@ -318,3 +318,16 @@ ffmpeg `h264_nvenc` fails on driver 596.49 (wants NVENC API 13.1, has 13.0); use
   no-`Cargo.toml` escape to `/begin-task`; documented that `write_note` can overwrite notes.
   Open item: inherited global MCP servers are now `disabled` for this project — confirm with
   `opencode mcp list` after a restart.
+## ObsLite clone work (2026-12-14)
+
+In the ObsLite clone (branch `redal-prototype`, commit `de16acb`): `redal-clips` path dependency;
+`Outputs::replay_range` (start snapped back to the last video keyframe = start; video packets in
+[start,end]; audio trimmed to the window; error when no video in range) with 5 unit tests;
+Library window over the clips folder (scan via `redal_clips::library::scan` of `config.output_dir`,
+select + thumbnail via `redal_clips::thumb::first_frame`, rename, two-step delete, trim and
+export via `redal_clips::trim`, one job at a time, background via `spawn_job`); 20 new i18n
+strings in all 9 language tables. Verified: ObsLite release tests 240 passed / 2 failed (both
+pre-existing hotkey tests, fail on clean baseline too); clippy `-D warnings` clean;
+redal-clips 11 tests pass; `prototype\redal.exe` hash-matched the fresh build; GUI smoke: window
+titled Redal, screenshot `bench\spike\engine-lib-smoke.png`. Pre-existing, not fixed:
+`cargo fmt --check` drift across the codebase.
