@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Ascent automatic recorder",
+    "category": "Closed session recorder",
+    "type_realtime_or_offline": "Real-time session recording: auto-starts at match start, stops at match end; clipping/VOD review afterwards",
+    "license_or_source": "Closed/free consumer app (tryascent.gg); League version reported 40k users by author (r/leagueoflegends 2026-03-10 snippet)",
+    "maturity_evidence": "Author posts: League announcement Mar 2025 (703 points), update Mar 2026 (802 points, 40k users claimed), Valorant launch Jun 2026 (290 points) with author claiming official Valorant approval; developed from earlier League app Ascent",
+    "official_url": "https://app.tryascent.gg/"
+  },
+  "technical_features": {
+    "detection_signals": "Match-boundary detection only in retrieved snippets (starts recording at match start, stops at match end); kill-level event detection for Valorant not described in snippets [uncertain]",
+    "identity_signal": "[uncertain]",
+    "data_source": "[uncertain] screen capture class implied by no-Overwolf positioning; signals for match boundaries undisclosed in retrieved text",
+    "events_covered": "Whole-match capture for VOD review and manual/semi-auto clipping with detailed searching; per-kill auto-clips not claimed in retrieved Valorant snippet",
+    "round_state_source": "[uncertain]",
+    "save_decision_timing": "Session-length: recording spans full match (storage model like OwnClips/DOR), highlights cut afterwards",
+    "hud_geometry_scope": "[uncertain]",
+    "platform_dependencies": "Author claims official Riot approval for Valorant version (self-reported in launch post)"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "[uncertain]",
+    "false_positive_controls": "[uncertain]",
+    "measured_accuracy_evidence": "None in retrieved snippets",
+    "performance_cost": "Author claims near-zero FPS impact; no numbers in snippets"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped for League since 2025; Valorant version launched June 2026 per author post",
+    "relevance_to_redal": "Alternative product shape: match-boundary session recording + search/clip afterwards needs no kill detection at all and sidesteps HUD brittleness - our fallback if realtime detection accuracy disappoints. Its approval claim also suggests Riot-approved non-Overwolf Valorant recorders exist, but approval path/mechanism undisclosed [uncertain]"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Positioned explicitly as no-Overwolf; author claims official approval - treat as author claim, not independently verified",
+    "license_reuse_for_redal": "Closed: behavior reference only",
+    "key_limitations": "Detection method undisclosed in retrievable snippets (direct Reddit read blocked); full-match storage cost; no per-kill auto-save evidence"
+  },
+  "uncertain": ["detection_signals", "identity_signal", "data_source", "round_state_source", "hud_geometry_scope", "timestamp_accuracy", "false_positive_controls", "measured_accuracy_evidence", "performance_cost", "anti_cheat_to_s_exposure"]
+}

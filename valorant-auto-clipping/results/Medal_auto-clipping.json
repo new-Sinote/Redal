@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Medal auto-clipping",
+    "category": "Closed reference product (Medal desktop app)",
+    "type_realtime_or_offline": "Real-time: saves clips from its instant-replay buffer at the moment an event occurs; with Full Session Recording drops bookmarks instead",
+    "license_or_source": "Closed source; event list and behavior documented on medal.tv/developer/valorant and medal.tv/auto-clipping",
+    "maturity_evidence": "20M+ gamers claimed by vendor; Valorant auto-clip present since at least 2023 forum reports; staff-active support on r/MedalTV through 2026",
+    "official_url": "https://medal.tv/developer/valorant"
+  },
+  "technical_features": {
+    "detection_signals": "Vendor wording: Medal 'listens to the game's own match data or replay system' for enabled events and saves the replay buffer around the moment; exact signal source proprietary and undisclosed",
+    "identity_signal": "[uncertain] not documented; account linking exists for Clips-You're-In tagging by Riot ID, auto-clip identity mechanism undisclosed",
+    "data_source": "Vendor FAQ: records screen through standard Windows graphics capture, does not read or change Valorant memory (20M+ gamers claim). Event source beyond that claim: unknown",
+    "events_covered": "Valorant: Kill, 2K, 3K, 4K, Ace, Death, Assist, Knife Kill, First Blood, Clutch, Thrifty, Flawless - each individually toggleable in Settings > Auto Clipping",
+    "round_state_source": "[uncertain] proprietary; Reddit staff confirms multikill auto-clips are finalized after round/match ends",
+    "save_decision_timing": "Mixed signals: marketing FAQ says saves at event instant; r/MedalTV staff (2025-09-06) says enabling multikills clips 3Ks/4Ks/Aces after round/match ends - round-end aggregation like Clipit's +40 s rule [uncertain default per event]",
+    "hud_geometry_scope": "[uncertain] proprietary; user reports suggest aspect-ratio setting (Stretch to Fit 16:9) affects detection, and streamer mode must be disabled for detection inputs",
+    "platform_dependencies": "Medal desktop app, GPU capture on NVIDIA/AMD/Intel; optional Riot account link for tagging"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Not published [uncertain]",
+    "false_positive_controls": "Per-event toggles; staff troubleshooting path (admin rights, streamer-mode off, aspect ratio) implies detection inputs are visually/stateful and brittle [uncertain mechanism]",
+    "measured_accuracy_evidence": "None published; user reports of silent non-detection (r/MedalTV 2026-01-26, 2026-06-30) and patch-breakage window confirmed by staff ('big update can break Medal's auto clip detection until our side is updated')",
+    "performance_cost": "Vendor claims optimized low-impact background recording; no numbers tied to detection [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped and maintained; detection breaks measurably on Valorant patches until Medal updates (staff-confirmed), then recovers",
+    "relevance_to_redal": "Target catalogue and UX bar: per-event toggles, round-end aggregated multi-kill clips, event-named clips. Do not chase its exact event definitions (Assist/Clutch/Thrifty/Flawless from match data) in v1; match Kill→Ace + First Blood + Knife via yellow-border state machine and treat the rest as phase 2"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Vendor-claimed safe pattern (standard graphics capture, no memory); no bans attributed in gathered reports; detection requires streamer mode OFF because streamer mode obscures inputs",
+    "license_reuse_for_redal": "Closed: behavior reference only, no reuse",
+    "key_limitations": "Detection hidden/brittle across patches; silent failure mode reported by users; exact defaults per event conflict across sources (supplement agent flagged Kill/2K default uncertainty)"
+  },
+  "uncertain": ["identity_signal", "round_state_source", "save_decision_timing", "hud_geometry_scope", "timestamp_accuracy", "false_positive_controls", "performance_cost"]
+}

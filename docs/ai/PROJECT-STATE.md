@@ -29,6 +29,10 @@ Buffer-running CPU at 1440p60 busy screen ≈9.6 % core (perf gate not met). Ful
 preview frames fused with per-app audio cues → range-save from the Ring; Riot has no Valorant
 Live Client Data API or timeline endpoint, memory access blocked Oct 2026, internal-client
 endpoints rejected. Spike in range first when scheduled (goal-queue after stability gates).
+Deep-research v2 (same day, Weizhena research skill + Agent Reach 1.6.2 installed):
+`valorant-auto-clipping/report.md` (12 items, validator 12/12). Corrections: Segra detector
+compiled-out at HEAD; Clipit/OwnClips/Aditor converge on 4 fps yellow-border killfeed +
+round-end save; Reddit reachable via Agent Reach public-web search (direct reads 403).
 Earlier history: Steps 0–3.5, Step 4 (audio) and Step 5 (detection/sessions/recovery/DXGI)
 implemented (`7a5bbff`; per-process loopback BLOCKED in our probe — `STEP-5-GATE-REPORT.md`);
 Step 7 library + `redal-ui` + lossless trim + ≤10 MB export implemented (`STEP-7-REPORT.md`).

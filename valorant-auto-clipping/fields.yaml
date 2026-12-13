@@ -1,0 +1,99 @@
+fields:
+  basic_info:
+    - name: name
+      description: "Item name"
+      detail_level: brief
+      required: true
+    - name: category
+      description: "Product/project category (closed reference, open-source recorder, offline tool, vendor service, official surface, user reports)"
+      detail_level: brief
+      required: true
+    - name: type_realtime_or_offline
+      description: "Real-time during play vs offline post-processing of recordings/VODs"
+      detail_level: brief
+      required: false
+    - name: license_or_source
+      description: "License and source availability (closed, MIT, GPL-2, GPL-3, unknown) with URL"
+      detail_level: moderate
+      required: false
+    - name: maturity_evidence
+      description: "Stars, users, last release/commit dates, issue counts - evidence the item is real and maintained"
+      detail_level: moderate
+      required: false
+    - name: official_url
+      description: "Canonical repository or product URL"
+      detail_level: brief
+      required: false
+  technical_features:
+    - name: detection_signals
+      description: "Concrete signals used (killfeed region sampling rate, yellow portrait outline, OCR targets, audio cues, log lines, API events)"
+      detail_level: detailed
+      required: true
+    - name: identity_signal
+      description: "How the local player is identified (yellow border, OCR name, account link, none) and whether Riot ID is needed"
+      detail_level: moderate
+      required: false
+    - name: data_source
+      description: "Screen capture / audio / game log / official API / unofficial local API / memory - and explicitly what it does NOT touch"
+      detail_level: moderate
+      required: true
+    - name: events_covered
+      description: "Which events are actually detected/saved (kill, 2K-4K, ace, death, assist, knife, first blood, clutch, thrifty, flawless, spike)"
+      detail_level: moderate
+      required: true
+    - name: round_state_source
+      description: "How round boundaries and in-match/menu state are determined (score digits, banners, ShooterGame.log, local API, process state)"
+      detail_level: moderate
+      required: false
+    - name: save_decision_timing
+      description: "When the clip is saved relative to the event (instant per-kill vs round-end aggregation delay) and resulting ring/content retention needs"
+      detail_level: moderate
+      required: false
+    - name: hud_geometry_scope
+      description: "Assumed resolution/aspect/HUD scale/language/streamer-mode conditions and brittleness to UI changes"
+      detail_level: moderate
+      required: false
+    - name: platform_dependencies
+      description: "External dependencies (Overwolf approval, OBS, valorant-api.com reference data, ffmpeg, API keys)"
+      detail_level: brief
+      required: false
+  performance_metrics:
+    - name: timestamp_accuracy
+      description: "Event timestamp accuracy/latency evidence (poll rate, compensation constants, measured sync)"
+      detail_level: moderate
+      required: false
+    - name: false_positive_controls
+      description: "Confirmation polls, row lifecycle/dedup rules, edge-case guards (teammate kills, spike deaths, Clove/Phoenix ult cases, spectating, menus)"
+      detail_level: detailed
+      required: false
+    - name: measured_accuracy_evidence
+      description: "Published precision/recall, clips evaluated, holdout method - flag author-claims vs independently verified"
+      detail_level: moderate
+      required: false
+    - name: performance_cost
+      description: "Claimed/measured CPU/GPU/FPS cost of detection"
+      detail_level: brief
+      required: false
+  milestone_significance:
+    - name: shipped_status
+      description: "Shipped to users, implemented-but-disabled (e.g. Compile Removed), dead/abandoned, or documentation-only - with evidence"
+      detail_level: moderate
+      required: true
+    - name: relevance_to_redal
+      description: "What Redal should adopt, adapt, or avoid from this item, mapped to our preview-frame/per-app-audio/ring architecture"
+      detail_level: detailed
+      required: true
+  competition_ecosystem:
+    - name: anti_cheat_to_s_exposure
+      description: "Memory access, injection, input automation, real-time advantage data, approval gates - exposure vs Riot policy and Oct 2026 memory block"
+      detail_level: detailed
+      required: true
+    - name: license_reuse_for_redal
+      description: "Whether patterns (not code) can be reused under Redal MIT/GPL-2.0 situation per item license"
+      detail_level: brief
+      required: false
+    - name: key_limitations
+      description: "Hard limits stated by authors or found in evidence (English-only, one resolution tuned, method unverified at scale)"
+      detail_level: moderate
+      required: false
+uncertain: []

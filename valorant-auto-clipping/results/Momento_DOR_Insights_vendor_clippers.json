@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Momento, DOR, Insights Capture (vendor clippers)",
+    "category": "Closed vendor products",
+    "type_realtime_or_offline": "Momento: realtime buffer + post-hoc killfeed reading of clips. DOR/Insights: realtime full-match recording with live event detection",
+    "license_or_source": "Closed source; behavior documented on vendor sites (mymomento.gg, clip.dor.gg, insights.gg)",
+    "maturity_evidence": "Momento solo-developed with public manual/patch notes; DOR markets NVENC background recording, no watermark/user counts published in fetched material [uncertain]; Insights markets rewards program",
+    "official_url": "https://mymomento.gg/features/automatic-highlights"
+  },
+  "technical_features": {
+    "detection_signals": "Momento: reads on-screen killfeed afterwards for Valorant (CS2/LoL via game API per vendor), analysis engine beta off by default, kills/weapons/multikills/agent shown with approx marker when reading is approximate. DOR: event detection saves kill/death clips during full-match recording, round-based recording detects round start/end, Ace/Clutch tags applied when team wins the round. Insights: intelligent timestamping of kills, deaths and spike plants",
+    "identity_signal": "Momento: killfeed reading + Riot client open for own name detection (vendor docs); DOR/Insights: [uncertain] proprietary",
+    "data_source": "Own screen/audio capture only per vendor descriptions; no API/memory claims found [uncertain for DOR/Insights internals]",
+    "events_covered": "Kill, Death (DOR), multi-kill labels 2K-4K by kills in clip (DOR), Ace tag on last kill clip of ace round team wins (DOR), Clutch tag (DOR), spike plant timestamps (Insights), weapons/agent context approx (Momento)",
+    "round_state_source": "DOR: round start/end detection driving round-based recording; Momento/Insights: [uncertain]",
+    "save_decision_timing": "DOR: per-kill clips saved during match (highlight length default 30 s ending 3 s after event per DOR docs), tags decided at round end; Momento: buffer clips manual + analysis afterwards",
+    "hud_geometry_scope": "[uncertain] proprietary; Momento warns analysis engine can still make mistakes",
+    "platform_dependencies": "DOR requires NVIDIA GPU for NVENC path per its docs; Momento Windows 11 app with account/purchase"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Not published [uncertain]",
+    "false_positive_controls": "Momento marks approximate readings with a prefix and ships analysis off-by-default as beta; others [uncertain]",
+    "measured_accuracy_evidence": "None published found",
+    "performance_cost": "DOR claims lag-free NVENC background capture; no numbers tied to detection [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped consumer products with public docs/manuals",
+    "relevance_to_redal": "Independent confirmations of the killfeed lane (Momento explicitly: Valorant has no API, read killfeed afterwards) and of round-end tag decisions (DOR Ace only when team wins round - a definition choice to copy or consciously differ from). Their beta/approx labeling is the honest UX pattern for our detector confidence"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Capture-based per vendor descriptions; no memory/overlay claims found. DOR/Insights internals unverified [uncertain]",
+    "license_reuse_for_redal": "Closed: behavior reference only",
+    "key_limitations": "Momento Valorant analysis explicitly fallible/beta; DOR Ace tag condition (team must win round) differs from raw 5-kill definition; no accuracy data from any of the three"
+  },
+  "uncertain": ["maturity_evidence", "identity_signal", "data_source", "round_state_source", "hud_geometry_scope", "timestamp_accuracy", "false_positive_controls", "performance_cost"]
+}

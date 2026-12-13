@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Reddit forum reports (r/MedalTV, r/VALORANT)",
+    "category": "User reports via Agent Reach",
+    "type_realtime_or_offline": "N/A - forum evidence about shipped products",
+    "license_or_source": "Public posts read 2026-12-14 via agent-reach reddit search (public-web/Exa backend, search-result scope); direct post reads blocked by Reddit network security (403, UPSTREAM_BROKEN via opencli backend) so comment text below is search-result scope, completeness unverified",
+    "maturity_evidence": "r/MedalTV staff replies dated 2025-09-06, 2026-01-26, 2026-06-30; r/VALORANT demand thread 2026-02-10; Ascent announcement 2026-06-08 (290 points, 66 comments in snippet)",
+    "official_url": "https://www.reddit.com/r/MedalTV/"
+  },
+  "technical_features": {
+    "detection_signals": "User-visible symptoms only: Medal auto-clip stops after Valorant patches (staff: big update can break detection until Medal side updated); streamer mode must be disabled (staff troubleshooting); aspect-ratio Stretch-to-Fit 16:9 suggested; admin rights suggested",
+    "identity_signal": "[uncertain] not discussed in retrieved snippets",
+    "data_source": "N/A",
+    "events_covered": "Users discuss 3K/4K/Ace auto-clips and after-round clipping preference (r/MedalTV 2025-09-06: user choosing between Momento and Medal because Momento clipped after round over; Medal staff replied multikills are clipped after round/match ends)",
+    "round_state_source": "[uncertain]",
+    "save_decision_timing": "Staff-confirmed round/match-end finalization for multikill auto-clips (2025-09-06)",
+    "hud_geometry_scope": "Aspect-ratio and streamer-mode sensitivity reported by users/staff - geometry assumptions are real failure modes",
+    "platform_dependencies": "N/A"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "[uncertain] not discussed",
+    "false_positive_controls": "Users report silent non-detection (auto-clip simply never fires) rather than false clips in retrieved snippets",
+    "measured_accuracy_evidence": "None - anecdotal breakage reports only",
+    "performance_cost": "N/A"
+  },
+  "milestone_significance": {
+    "shipped_status": "Live user reports across 2023-2026 on r/MedalTV and r/VALORANT",
+    "relevance_to_redal": "Three design lessons: (1) patch fragility is the #1 operational risk - budget for template recalibration per Valorant patch and detect silent failure (debug log + manual-clip fallback always works); (2) round-end save decision is user-preferred (whole-round context) and staff-confirmed in Medal; (3) streamer-mode/aspect-ratio must be explicit gates with user-facing reason text, not silent misses"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "No ban reports in retrieved snippets; troubleshooting advice treats Medal as normal capture software",
+    "license_reuse_for_redal": "N/A - forum evidence",
+    "key_limitations": "Search-result scope only (public-web backend); direct reads blocked 403 by Reddit network security on this network; login would be required for fuller threads and was not attempted (read-only policy)"
+  },
+  "uncertain": ["identity_signal", "round_state_source", "timestamp_accuracy"]
+}

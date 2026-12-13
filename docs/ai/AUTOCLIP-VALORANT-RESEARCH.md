@@ -233,3 +233,44 @@ Integration points, concretely:
 - DOR — auto-clip detection explainer (event signals, highlight windows): https://clip.dor.gg/en/blog/auto-clip-detection-explained
 - Overwolf — Riot Games compliance (Valorant app approval, spike-timer ban): https://dev.overwolf.com/ow-native/guides/game-compliance/riot-games
 - Community internal-API docs (rejected option C, for the record): https://techchrism.github.io/valorant-api-docs/
+
+---
+
+## Addendum 2026-12-14 (deep-research v2: GitHub + Reddit, Agent Reach)
+
+Full structured pass: `valorant-auto-clipping/report.md` (12 items, generated from
+`valorant-auto-clipping/results/*.json`, validator 12/12 PASS). Research method: Weizhena
+deep-research skill (installed) + Agent Reach 1.6.2 (installed; Reddit search via public-web
+backend works, direct post reads are 403-blocked by Reddit network security on this network).
+
+Corrections and new evidence over the v1 body above:
+
+- **Segra's ValorantIntegration is implemented but compiled out at HEAD** (`Segra.csproj`
+  `<Compile Remove>`, README omits Valorant from auto-highlights) — v1 readers should not cite
+  Segra as a shipped Valorant detector. The code remains the best public algorithm spec
+  (yellow portrait-edge color test, red/teal victim name-box, 4-poll confirmation, `KILLED BY`
+  OCR death confirmation, `ShooterGame.log` menu gating, −0.3 s compensation).
+- **Clutch Cut source discrepancy:** search-indexed README content existed at first fetch,
+  direct repo check returned 404 the same day. Treat Clutch Cut as dead/unverified.
+- **Clipit (MIT, Rust)** is the closest shipped analogue: 4 fps branched 770×290 killfeed
+  corner from its own WGC capture (~0.5 ms/frame claimed), yellow-edge identity, round-end
+  +40 s deferred save (3K close-together streaks; 4K/Ace whole-round), tunings on 40 clips.
+- **OwnClips:** yellow-outline kill/death/**assist** markers with a user-calibratable killfeed
+  box; match boundaries from game-provided log info. Assist may be detectable after all —
+  verify in spike (v1 ranked it low).
+- **Aditor (GPL-3.0):** no-ML pixel detection at 4 fps evaluation, scoreboard-digit round
+  state, **published accuracy reports** and resource measurements; it rejected an
+  audio-fingerprint experiment — evidence against our audio-template lane as primary
+  (keep audio as timing refinement only, or drop it).
+- **Momento** reads the on-screen killfeed afterwards for Valorant ("no API"), shipped as
+  beta/off-by-default with approximate context — second shipped confirmation of Lane 1.
+- **Reddit (via Agent Reach public-web search):** Medal staff confirms multikill clips
+  finalize after round/match end, detection breaks on Valorant patches until Medal updates,
+  and streamer mode/aspect ratio affect detection — patch fragility + silent failure are the
+  operational risks to design for (debug log, manual-clip fallback always available).
+- **Overwolf GEP** remains the structured-event benchmark (kill_feed with attacker/victim/
+  weapon/headshot/assists, round_phase, scoreboard alive states) behind Riot+Overwolf approval.
+
+Net effect on the recommendation: unchanged lane choice, sharpened constants — sample the
+corner at ~4 Hz, yellow-border identity, 4-poll confirmation, round-end deferred save,
+scoreboard digits for round state, audio demoted to optional timing refinement.

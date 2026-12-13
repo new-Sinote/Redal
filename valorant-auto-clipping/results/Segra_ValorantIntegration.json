@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Segra ValorantIntegration",
+    "category": "Open-source OBS-based recorder integration (C# backend)",
+    "type_realtime_or_offline": "Real-time polling of OBS screenshot crop during play",
+    "license_or_source": "GPL-2.0 (repository LICENSE.GPL2); source public at https://github.com/Segergren/Segra",
+    "maturity_evidence": "Repository 288 stars, 1299 commits; Valorant auto-highlight requested in issue #238 (closed completed 2026-10-03); supplement agent verified Segra.csproj lists ValorantIntegration.cs under Compile Remove at HEAD and README auto-highlight list omits Valorant - implemented but NOT shipped at HEAD",
+    "official_url": "https://github.com/Segergren/Segra/blob/main/Backend/Games/Valorant/ValorantIntegration.cs"
+  },
+  "technical_features": {
+    "detection_signals": "Pale-yellow portrait-edge color test (r>=170,g>=170,b>=70,g>=r-15,min(r,g)-b>=50) on a top-right feed crop; vertical yellow runs of 20-40px (1080p scale) map to feed rows (RowTop 96, RowHeight 39, 5 rows, FeedWidth 800 from right edge, scaled by screen height); left-side yellow portrait offset >134px from right = killer (Kill), <=96px = victim side (Death candidate); victim name-box color red=enemy vs teal=team gates kills and deaths; yellow-flash frames rejected when yellow pixels >4% of crop",
+    "identity_signal": "Yellow outline around local player's portrait - explicitly no player name needed; side (left/right) determines kill vs death",
+    "data_source": "OBS screenshot crop (own capture) + OCR of KILLED BY combat-report header from same capture + ShooterGame.log state line for MainMenu gating only; no game API, no memory (author comment: Valorant has no log or API for kills/deaths)",
+    "events_covered": "Kill and Death bookmarks only (AddBookmark Kill/Death); no multi-kill grouping, ace, assist, knife, or clutch logic in this integration",
+    "round_state_source": "None for rounds: only menu vs in-game gating from ShooterGame.log 'Reconcile called with current state:' line (MainMenu pauses reads); no round counter",
+    "save_decision_timing": "Bookmark at entry first-seen time minus 0.3 s TimeCompensation, counted after 4 consecutive polls; feed entries tracked upward (new at bottom, older move up), 5.25 s lifetime, 1 s dropout tolerance, row/offset following for dedup",
+    "hud_geometry_scope": "1080p constants scaled by screen height; positions measured from top-right corner; only English UI supported for deaths (KILLED BY OCR); default HUD assumed",
+    "platform_dependencies": "OBS (libobs via ObsKit.NET) screenshot source; no other external service"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Poll-based with -0.3 s compensation constant; entry usually caught one poll after appearing (guide comment); poll interval from base OcrIntegration not extracted here [uncertain]",
+    "false_positive_controls": "4-poll streak before counting; enemy-name-box color required for kills; both-sides-yellow entries skipped (spike, Clove ult); Phoenix Run-It-Back death without KILLED BY header not counted as death; Killjoy deeper-yellow portrait and yellow scenery addressed by edge length/offset following; death requires KILLED BY panel seen within -2 s..+5 s window",
+    "measured_accuracy_evidence": "None published found [uncertain]",
+    "performance_cost": "Crop-only color scan (800x224 at 1080p) per poll; cost not published [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Implemented-but-disabled at HEAD: source file present and complete, but Segra.csproj Compile-Removes it and README omits Valorant from auto-highlights (supplement-agent verified 2026-12-14); issue #238 closed completed suggests it shipped in some release then was disabled, or completed via another path [uncertain]",
+    "relevance_to_redal": "Best public specification of the yellow-edge algorithm: adopt color test shape, row geometry scaling, 4-poll confirmation, upward row following, both-sides skip, Phoenix/spike guards, and -0.3s-style compensation as starting constants - then measure our own. Do not copy code (GPL-2.0; Redal workspace is GPL-2.0-only so reuse would even be license-compatible, but independent Rust implementation against our preview frames is cleaner)"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "External screenshot + own-log-file state reading only; no memory, no injection, no input. Same safe class as OBS/Medal claims",
+    "license_reuse_for_redal": "GPL-2.0: code reuse legally compatible with Redal GPL-2.0-only workspace but unnecessary; patterns/constants are facts to re-derive by measurement",
+    "key_limitations": "English-only death confirmation; Kill/Death only (no streak/clutch grouping in this file); disabled at HEAD for reasons not stated in fetched material [uncertain]; default-HUD/1080p-scaled geometry"
+  },
+  "uncertain": ["timestamp_accuracy", "measured_accuracy_evidence", "performance_cost", "shipped_status"]
+}

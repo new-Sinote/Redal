@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Clipit",
+    "category": "Open-source Rust recorder (Tauri UI, ffmpeg capture pipeline)",
+    "type_realtime_or_offline": "Real-time: detection branches from its own live WGC capture; saving deferred to round-end evaluation",
+    "license_or_source": "MIT (LICENSE in repo); source public at https://github.com/MoathByte/clipit",
+    "maturity_evidence": "1 star, 19 commits on main at fetch time; signed releases published (v0.17.0 2026-11-19 per supplement agent); low adoption evidence despite shipped releases",
+    "official_url": "https://github.com/MoathByte/clipit"
+  },
+  "technical_features": {
+    "detection_signals": "4 fps copy of a 770x290 killfeed corner branched from its own WGC capture; finds thin yellow top/bottom edges on a teal/red bar reaching the screen right edge; a kill counts when there are more of your yellow entries alive than before, or one of yours below your lowest live one; entries live ~5 s, appended at bottom",
+    "identity_signal": "Yellow border on your own killfeed portrait - no Ign/OCR/account needed",
+    "data_source": "Own Windows Graphics Capture frames only; README states never reads game memory, never injects, never sends input, never takes screenshots for this - kills read from its own recording frames",
+    "events_covered": "3K (kills close together), 4K and Ace (whole round); adjustable fewest-kills 2K-to-ace, closeness window, pre/post seconds, max clip size; Deathmatch/Team Deathmatch skipped",
+    "round_state_source": "Inferred: a round ends 40 s after your last kill; >6 kills without a round break or a round over 150 s is treated as Deathmatch-style and auto-clips pause until 3 minutes without a kill",
+    "save_decision_timing": "Deferred: kills aggregated per inferred round, clips saved after round-end +40 s evaluation; replay buffer sized to finish a highlight (largest clip plus 45 s, ~400 MB RAM at defaults per README)",
+    "hud_geometry_scope": "Killfeed corner constants tuned on 40 real clips (33 kills incl. multi-kills); assumes default HUD position; map/agent tagging assumes ability-icon and minimap visibility",
+    "platform_dependencies": "ffmpeg 8+ for WGC capture (winget offer), valorant-api.com reference images refreshed weekly for map/agent tagging, SteamGridDB optional"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "4 fps sampling = 250 ms quantization; no published sync measurement for kill timestamps [uncertain]",
+    "false_positive_controls": "Yellow-edge-on-bar reaching right edge (rejects plain yellow scenery), entry lifecycle counting (more-of-yours-than-alive / below-lowest-live), guards stated for walls, blonde hair, gold killed-by card, teammates kills; Deathmatch pause heuristic",
+    "measured_accuracy_evidence": "Author-tuned on 40 real clips (33 kills); no precision/recall published [uncertain]",
+    "performance_cost": "Detection ~0.5 ms per corner frame claimed; capture+encode ~1-4% of one CPU core in-game claimed; 4 fps corner branch is the cheapest shipped design point found"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped: signed releases published on GitHub (latest release linked from README); detection active in product, not compiled out",
+    "relevance_to_redal": "Closest shipped analogue: adopt the 4 Hz corner-branch + yellow-border identity + entry-lifecycle counting + round-end deferred save decision. Adapt: our branch source is preview frames (already downscaled) or a small staging copy of the canvas corner - never full-frame readback. Avoid: ffmpeg runtime dependency (ours is MF MFT in-process)"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Pixel observation of own capture only; author claims Vanguard-friendly by design; no memory/injection/input. Residual risk is generic external-capture risk, same class as OBS/Medal",
+    "license_reuse_for_redal": "MIT: patterns and even code could be reused with attribution, but Redal implements its own Rust version against its own frame types",
+    "key_limitations": "1-star adoption; accuracy only author-tuned on 40 clips; round inference is heuristic (40 s gap) not scoreboard-verified; HUD/UI updates can break geometry/thresholds"
+  },
+  "uncertain": ["timestamp_accuracy", "measured_accuracy_evidence"]
+}

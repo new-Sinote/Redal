@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Offline OCR and template family (montager, valorant-clipmaker, valoscribe, Clutch Cut)",
+    "category": "Offline post-processing tools (recordings/VODs in, events out)",
+    "type_realtime_or_offline": "Offline: analyze finished recordings or broadcasts",
+    "license_or_source": "Mixed [uncertain per-repo]; valoscribe canonical repo is SphinxNumberNine/valoscribe per supplement agent (divijj fork is WIP notes)",
+    "maturity_evidence": "valoscribe: structured CV/OCR pipeline with tests (pytest/mypy/ruff in README); montager/clipmaker: small hobby repos [uncertain adoption]; Clutch Cut: search-indexed content existed at first fetch today (kill-feed 4x/sec + audio spikes scoring) but repo returned 404 on direct GitHub MCP check by supplement agent - treat Clutch Cut as dead/unverified source",
+    "official_url": "https://github.com/SphinxNumberNine/valoscribe"
+  },
+  "technical_features": {
+    "detection_signals": "Montager: offline killfeed OCR filtered to your name. valorant-clipmaker: template matching of your own name crop (no OCR/API). valoscribe: template matching + OCR detectors (agents, health, armor, killfeed, round, score, spike status) with HUD coordinate configs, state validation against game rules, timestamped JSONL/CSV event logs. Clutch Cut (per search-indexed README): kill-feed region sampled 4x/sec tracking highlighted rows + audio spikes, scoring engine grouping kills into ACE/4K/1vX clutch/headshot streaks",
+    "identity_signal": "OCR/template of own player name (montager, clipmaker) or highlighted-row tracking (Clutch Cut claim) - strictly weaker/fragile-er than yellow-border identity",
+    "data_source": "Finished video files only; no live game access",
+    "events_covered": "Varies: kills/deaths/assists-by-name (name-filtered tools), rounds/score/spike/health states (valoscribe), ranked highlights incl. clutch scoring (Clutch Cut claim)",
+    "round_state_source": "Score/timer OCR + template state machine (valoscribe); round-boundary respect in Clutch Cut scoring claim",
+    "save_decision_timing": "Offline: arbitrary lookahead available (whole-match context), no ring-retention constraint",
+    "hud_geometry_scope": "Per-resolution HUD coordinate configs (valoscribe ships champs2025.json); broadcast layouts in valoscribe target esports observer HUDs, not first-person HUD - geometry differs materially",
+    "platform_dependencies": "Python CV/OCR stacks vary; no recorder coupling"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Frame-accurate offline possible; published sync measurements not extracted [uncertain]",
+    "false_positive_controls": "Name filtering, game-rule state validation (valoscribe), highlighted-row tracking (Clutch Cut claim)",
+    "measured_accuracy_evidence": "Not extracted in this pass [uncertain]",
+    "performance_cost": "Offline batch cost irrelevant to live FPS; not comparable to realtime lanes"
+  },
+  "milestone_significance": {
+    "shipped_status": "Mixed: valoscribe active structured project; Clutch Cut dead/unverified (404 discrepancy unresolved - search index vs direct check same day)",
+    "relevance_to_redal": "Calibration references only: valoscribe HUD-region configs and state-validation ideas inform our spike dataset labeling; name-OCR approach explicitly not adopted (yellow-border identity dominates it). Their existence also proves a fallback product shape: offline analysis of Redal's own full-match recordings if realtime detection slips"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "None for offline tools (operate on user's own recordings)",
+    "license_reuse_for_redal": "Per-repo [uncertain]; patterns only",
+    "key_limitations": "Broadcast-HUD geometry does not transfer to first-person killfeed; name OCR breaks on streamer mode hidden names (Overwolf roster note: hidden names show agent names instead); Clutch Cut source currently unreachable"
+  },
+  "uncertain": ["license_or_source", "maturity_evidence", "timestamp_accuracy", "measured_accuracy_evidence"]
+}

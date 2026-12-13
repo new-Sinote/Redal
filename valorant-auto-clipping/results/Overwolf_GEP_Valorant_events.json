@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Overwolf GEP Valorant events",
+    "category": "Approval-gated structured event platform",
+    "type_realtime_or_offline": "Real-time structured events delivered to Overwolf apps",
+    "license_or_source": "Overwolf developer platform (closed client); event schema public at dev.overwolf.com/ow-native/live-game-data-gep/supported-games/valorant",
+    "maturity_evidence": "Production GEP versioning (events since GEP 148-283); sample app published (overwolf/events-sample-app); event-status health page maintained",
+    "official_url": "https://dev.overwolf.com/ow-native/live-game-data-gep/supported-games/valorant"
+  },
+  "technical_features": {
+    "detection_signals": "Structured events: kill (total kills), assist, headshot, death (total deaths), kill_feed (attacker/victim names+ids, weapon, assists, headshot, teammate flags), match_start, match_end (not custom/training), spike_defused, spike_detonated, planted_location, shop/scoreboard_screen open-close; info updates: me (name/id/region/agent/health/abilities/server), match_info (round_number, score, match_score, round_phase shopping/combat/end/game_end, team, map, mode, roster, scoreboard incl. alive/shield/weapon/spike-carrier-teammates, kill_feed), game_info scene/state",
+    "identity_signal": "Account-level: me.player_id/name/agent delivered by platform; roster marks local player explicitly; hidden-name privacy mode substitutes agent names (language-dependent)",
+    "data_source": "Overwolf signed client GEP pipeline (Riot-approved vendor channel); not a Riot-published API Redal can call directly",
+    "events_covered": "Full Medal-class coverage plus spike events, headshots, alive counts, roster/scoreboard - the accuracy benchmark for event completeness",
+    "round_state_source": "round_number + round_phase + score info updates directly",
+    "save_decision_timing": "Real-time event delivery; consumers decide save policy (Outplayed/Medal-class apps built on it historically)",
+    "hud_geometry_scope": "None - no pixel dependency; spike timers explicitly NOT allowed to be shown live per Overwolf Valorant compliance guidelines (competitive advantage)",
+    "platform_dependencies": "Formal Riot Games + Overwolf approval required for public Valorant apps; Overwolf no longer accepts private Valorant apps regardless of API use; apps must carry Riot non-endorsement boilerplate"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Event-driven (no polling quantization); exact latency not published [uncertain]",
+    "false_positive_controls": "Platform-structured events; kill_feed fired when kill feed appears in UI",
+    "measured_accuracy_evidence": "Not published as precision/recall; completeness benchmark by schema coverage",
+    "performance_cost": " borne by Overwolf client; not published [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped platform capability since GEP 148 (2022 era) with ongoing additions (kill_feed event 237, spike events 233, planted_location 282)",
+    "relevance_to_redal": "Benchmark only: proves the event taxonomy (kill_feed with attacker/victim/weapon/headshot/assists) that our vision lane approximates. Not adoptable without Riot+Overwolf approval process which is out of scope for an independent open-source recorder; do not build on it"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Approved channel by design (signed Overwolf client, Riot agreement); compliance bans live spike timers and requires approvals - the sanctioned path we are not taking",
+    "license_reuse_for_redal": "Closed platform; schema is documentation reference only",
+    "key_limitations": "Approval gate is the product (no private apps); match_end broken in custom/training per docs; hidden-name mode degrades roster identity"
+  },
+  "uncertain": ["timestamp_accuracy", "performance_cost"]
+}

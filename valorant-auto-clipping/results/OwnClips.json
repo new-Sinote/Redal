@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "OwnClips",
+    "category": "Open-source Rust auto-recorder",
+    "type_realtime_or_offline": "Mixed: records full match live (one video per Valorant match), kill markers placed on timeline, highlights exported after ~10 s processing post-match",
+    "license_or_source": "No LICENSE file found in repo at fetch time [uncertain]; source public at https://github.com/7Jerrybf/ownclips",
+    "maturity_evidence": "1 star, 39 commits at fetch time; installer releases published; very low adoption evidence",
+    "official_url": "https://github.com/7Jerrybf/ownclips"
+  },
+  "technical_features": {
+    "detection_signals": "Killfeed area (default assumes 16:9 + default HUD; user can draw-calibrate a box around ~5-6 killfeed rows in Settings > Detection); yellow-outlined portrait identifies local player entries for kill/death/assist (assist portrait also yellow-outlined per supplement agent verification)",
+    "identity_signal": "Yellow portrait outline on killfeed entries - no name OCR required for kill/death/assist markers",
+    "data_source": "Own screen picture/sound recording (OBS-like, no game modification per its FAQ) plus game-provided information for match start/end (ShooterGame log per supplement agent)",
+    "events_covered": "Kill (green markers), Death (red), Assist (yellow); every kill becomes a highlight, multi-kills merged; before/after-kill seconds configurable; range/tutorial/spectating/replays excluded from recording",
+    "round_state_source": "Match boundaries from game-provided info (ShooterGame log lines per supplement agent); per-round aggregation for merged multi-kills [uncertain detail]",
+    "save_decision_timing": "Post-match: full match video kept, markers applied, user exports highlight ranges; no instant ring-save decision needed because whole match is on disk (~5 GB per ranked match stated)",
+    "hud_geometry_scope": "Default 16:9/default-HUD assumption with manual area calibration escape hatch; supplement agent reports tuned at 1440p",
+    "platform_dependencies": "None stated beyond Windows 10/11; sharing via Google Drive/OneDrive OAuth or catbox/litterbox"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Marker placement on recorded timeline; sampling rate not published [uncertain]",
+    "false_positive_controls": "Yellow-outline identity + calibrated area; spectating/replays/range excluded by recording gate, not by detector logic [uncertain]",
+    "measured_accuracy_evidence": "Supplement agent: assist verified on one Competitive match (3 assists); no precision/recall published",
+    "performance_cost": "Not published [uncertain]"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped as installer releases; detection active in product path (README FAQ for undetected kills describes the live feature)",
+    "relevance_to_redal": "Two upgrades to our ranking: (1) assist may be detectable via yellow outline after all - test in spike; (2) user-drawn killfeed calibration box is the cheapest answer to HUD/resolution variance - adopt as detector settings UX. Its full-match-recording model is the fallback if ring range-save proves insufficient"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Author FAQ: does not modify game or read memory, records picture/sound like OBS; log reading for match state is file observation only",
+    "license_reuse_for_redal": "No LICENSE found - treat as all-rights-reserved for code; patterns/ideas only, independently implemented",
+    "key_limitations": "No license file; 1-star adoption; assist evidence thin (one match per supplement agent); full-match storage cost ~5-9 GB/match-hour"
+  },
+  "uncertain": ["license_or_source", "round_state_source", "timestamp_accuracy", "false_positive_controls", "performance_cost"]
+}

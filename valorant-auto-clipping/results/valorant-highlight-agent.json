@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "valorant-highlight-agent",
+    "category": "Open-source realtime detector prototype (Python)",
+    "type_realtime_or_offline": "Real-time: watches gameplay and auto-saves clips when a kill is spotted",
+    "license_or_source": "No license badge in fetched README [uncertain]; source public at https://github.com/yashmartand717/valorant-highlight-agent; training dataset Roboflow FPS Valorant dataset CC BY 4.0",
+    "maturity_evidence": "0 stars, 0 forks, 2 commits at fetch time - hobby prototype",
+    "official_url": "https://github.com/yashmartand717/valorant-highlight-agent"
+  },
+  "technical_features": {
+    "detection_signals": "mss screen capture at 1080p with rolling frame buffer; YOLOv8 model plus a color check on the kill-banner region spots kill moments; frames extracted at 1 fps from own gameplay for training",
+    "identity_signal": "[uncertain] YOLO trained on kill-banner imagery; whether model distinguishes local-player kills from teammates kills is not documented in README",
+    "data_source": "External screen capture only (mss); no game memory/API claimed",
+    "events_covered": "Kills only (auto-save clip around kill); no death/assist/multi-kill grouping documented",
+    "round_state_source": "None documented [uncertain]",
+    "save_decision_timing": "Instant: saves moments before and after each detected kill to MP4 in a background thread so capture never lags",
+    "hud_geometry_scope": "Windows 1920x1080 assumed in run instructions; kill-banner region color check is resolution-bound",
+    "platform_dependencies": "Ultralytics YOLOv8, OpenCV, mss, NumPy; Python"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Not published [uncertain]",
+    "false_positive_controls": "Color check combined with YOLO detection (details in code, not README) [uncertain]",
+    "measured_accuracy_evidence": "test_static.py checks model on still images; no precision/recall published in README",
+    "performance_cost": "YOLOv8 inference per analyzed frame - cost on CPU/GPU not published; architecturally the heaviest lane of any item surveyed"
+  },
+  "milestone_significance": {
+    "shipped_status": "Prototype code published; no releases evidence found [uncertain]",
+    "relevance_to_redal": "Negative evidence: ML-per-frame detection is the expensive, brittle path (training data from 2022-era dataset per ancestor mrjmac/valorant-auto-editor, UI-change decay). Redal should not adopt YOLO for kill detection when color-edge identity at 4 fps is proven by three shipped Rust/C# implementations; keep as documented dead end"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "External capture only (mss); no injection/memory claimed",
+    "license_reuse_for_redal": "No license found - patterns only, do not reuse code/dataset weights without checking terms",
+    "key_limitations": "2 commits, no adoption; 1080p-bound; model decay across UI patches; no round/multikill logic"
+  },
+  "uncertain": ["license_or_source", "identity_signal", "round_state_source", "timestamp_accuracy", "false_positive_controls", "shipped_status"]
+}

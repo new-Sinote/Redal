@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Riot official APIs and policy constraints",
+    "category": "Official constraint surface",
+    "type_realtime_or_offline": "N/A - official data/policy surface all approaches must respect",
+    "license_or_source": "Official Riot developer documentation and support notices (developer.riotgames.com, support.riotgames.com)",
+    "maturity_evidence": "Valorant API launched 2020 (VALORANT API Launch post); memory-access block announced 2026-09-29 effective 2026-10-06; Valorant game policy last updated 2026-08-21",
+    "official_url": "https://developer.riotgames.com/docs/valorant"
+  },
+  "technical_features": {
+    "detection_signals": "No official Valorant event stream exists for third parties: Live Client Data API is documented for League of Legends only (127.0.0.1:2999 endpoints); Valorant support is an open feature request (RiotGames/developer-relations #618)",
+    "identity_signal": "N/A",
+    "data_source": "Official Valorant API = VAL-CONTENT-V1, VAL-MATCH-V1 (match by id, matchlists by puuid, recent by queue), VAL-RANKED-V1, VAL-STATUS-V1 only - no timeline endpoint, no per-kill timestamps; personal/developer keys get no Valorant API access, production keys require pitch/application with registered product and RSO for player data",
+    "events_covered": "Official API exposes post-match aggregates only; no kill/death/assist event timing usable for clip cutting",
+    "round_state_source": "None officially for Valorant live play",
+    "save_decision_timing": "N/A",
+    "hud_geometry_scope": "N/A",
+    "platform_dependencies": "Riot Developer Portal registration is required for API products regardless of API use; Valorant third-party use cases are opt-in-gated (player stats, training tools viewing own history, tournament, LFG, stream-assist with opt-in)"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "N/A - no official event timestamps for Valorant",
+    "false_positive_controls": "N/A",
+    "measured_accuracy_evidence": "N/A",
+    "performance_cost": "N/A"
+  },
+  "milestone_significance": {
+    "shipped_status": "In force: memory-access prevention for unknown third-party apps began 2026-10-06 across League/TFT/VALORANT (official support notice); known/approved tools grace period to April 2027 to migrate to official APIs; not a ban by itself",
+    "relevance_to_redal": "Decisive constraints: (1) no official realtime event source to build on - vision/audio observation is the only compliant realtime lane; (2) memory reading is blocked direction for unknown apps - never build on it; (3) post-match Riot API cannot supply kill timestamps even with a key. Revisit only if Riot ships Valorant LCD"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Unapproved: in-game apps/overlays with real-time data that immediately improves performance (e.g. go-here-now) and static overlays blocking map parts. Approved with opt-in: player stats, own match-history training tools, stream-assist pulling opted-in player stats. Auto-clipping (post-hoc, no overlay, no live advantage data) sits in the reflection/training class; products must register if using Riot APIs/data and carry non-endorsement boilerplate when using Riot marks",
+    "license_reuse_for_redal": "Documentation reference only",
+    "key_limitations": "Policy text is written for API/RSO products; its application to pure screen-observation tools is by analogy (Medal/Segra/Clipit operate openly on that analogy); Overwolf additionally requires formal Riot+Overwolf approval for public Valorant apps and no longer accepts private ones"
+  },
+  "uncertain": []
+}

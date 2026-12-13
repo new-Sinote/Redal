@@ -1,0 +1,36 @@
+{
+  "basic_info": {
+    "name": "Aditor",
+    "category": "Open-source Rust recorder + analysis engine (Electron UI)",
+    "type_realtime_or_offline": "Both: built-in recorder starts at game launch and analyzes matches; also imports/analyzes existing recordings offline",
+    "license_or_source": "GPL-3.0 (LICENSE in repo, bundled ffmpeg LGPLv3 noted); source public at https://github.com/ShiQu1218/Aditor",
+    "maturity_evidence": "29 stars, 4 forks, 716 commits at fetch time; published accuracy reports (docs/accuracy-report-icon.md, accuracy-report-matches.md) and a measured 60-minute resource session (2026-10-20)",
+    "official_url": "https://github.com/ShiQu1218/Aditor"
+  },
+  "technical_features": {
+    "detection_signals": "No ML: template matching on kill-banner icons (Apex) and kill-feed markers plus scoreboard digits (VALORANT); supplement agent reports 4 fps evaluation with row tracking; per-video self-learned text templates for Apex banners",
+    "identity_signal": "[uncertain] VALORANT kill-feed marker method described at README level only; local-player identification detail not stated in fetched README",
+    "data_source": "On-screen pixels only for detection; Riot Client unofficial local read-only API used ONLY for VALORANT per-match splitting; README states it never touches game memory; optional opt-in OBS hook capture exists with risk warning (not used by detection)",
+    "events_covered": "VALORANT kills, deaths, rounds (win/loss strip), multi-kills, aces; Deathmatch records kills/deaths without rounds; spectate filter exists for Apex [uncertain whether VALORANT needs equivalent]",
+    "round_state_source": "Scoreboard digits for rounds in analysis; Riot Client local API for match boundaries while recording (may break on Riot update, falls back to one file)",
+    "save_decision_timing": "Post-recording analysis: events marked on timeline, user/AI-suggested highlights exported losslessly or re-encoded; live view shows events as they happen but saving is an export step",
+    "hud_geometry_scope": "Assumes default HUD position; 16:9/16:10/4:3/5:4 layouts supported; overlays covering top-right kill feed cause missed kills; borderless window recommended over exclusive fullscreen",
+    "platform_dependencies": "Bundled ffmpeg, GPU hardware encoder required for recording (NVENC/AMF/QSV), optional OBS WebSocket mode, Sentry diagnostics on by default (turn-off-able)"
+  },
+  "performance_metrics": {
+    "timestamp_accuracy": "Published accuracy reports exist (accuracy-report-matches.md) - precision/recall numbers not extracted in this pass [uncertain]",
+    "false_positive_controls": "Confirmation via repeated evaluation and row tracking (supplement agent); rejected audio-fingerprint experiment documented by author (negative result evidence); spectate filtering (Apex)",
+    "measured_accuracy_evidence": "Best public evidence in this space: author-published accuracy reports for icon and match detection (Traditional Chinese), plus validation-scope docs per mode/language; independently unverified here",
+    "performance_cost": "60-min session at 40 Mbps: CPU avg 0.72% of whole machine (peak 8.7%), summed working set 962 MiB avg / 1397 MiB peak, private committed ~2 GB - heavy three-process design; detection itself is not the cost driver"
+  },
+  "milestone_significance": {
+    "shipped_status": "Shipped: installer/portable releases, auto-update for installer build; Valorant detection is a headline feature in README supported-games table",
+    "relevance_to_redal": "Adopt: published-accuracy discipline (we should publish our own range/deathmatch numbers the same way), scoreboard-digit round state as primary round signal, borderless recommendation. Avoid: unofficial local API dependency even for splitting (our log/process gating suffices), GPL-3.0 code (patterns only), three-process Electron weight"
+  },
+  "competition_ecosystem": {
+    "anti_cheat_to_s_exposure": "Detection pixel-only; local API read-only for match splitting with stated breakage risk; hook capture opt-in with explicit publisher-permission warning - Redal will not ship hook capture",
+    "license_reuse_for_redal": "GPL-3.0: do not copy code into Redal (MIT engine / GPL-2.0 workspace situation); independent implementation of documented patterns only",
+    "key_limitations": "Default-HUD assumption; exclusive fullscreen discouraged (window popups); templates break on UI updates; heavy resource footprint vs our near-zero idle rule"
+  },
+  "uncertain": ["identity_signal", "timestamp_accuracy"]
+}
