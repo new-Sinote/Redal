@@ -409,3 +409,59 @@ live GUI clicks could not be injected in this session (synthetic input stopped
 reaching windows mid-session), so click-through was verified headlessly.
 `prototype\redal.exe` refreshed (SHA-256 `8ECF094F3E51B3F5C44D8511311EE85E66B1E85C09AAE0B81EF88AAE639390B9`).
 Design doc: `docs/superpowers/specs/2026-12-14-medal-reskin-design.md`.
+
+## Medal shell + research pack (2026-12-14, after reskin pass 2)
+
+Shell implemented (clone `b5a20ce`): `Page` enum (Home/Library/Record/Detail/
+Editor) behind a 210 px sidebar (logo block, Home/Library/Record, Settings +
+Open clips folder pinned bottom); Home = replay-buffer hero + recent clips
+(rescans after any save via `recording_finished`); Library is a full page
+(name search, refresh, responsive card grid, click opens Detail); Detail =
+large still, metadata, rename, two-step delete, Show in folder, Open in
+Editor; Editor = still + trim timeline (second ticks, draggable handles,
+numeric DragValues, clamped 0.1 s gap) with lossless Trim and ≤10 MB Export
+(non-colliding output names); Record = heading + existing Sources/Mixer/
+Controls docks. Preview texture upload is gated to Home (capture still runs
+for auto-clip); selection follows the clip **by name** across rescans (scan
+re-sorts newest-first, so index-keyed state showed the wrong picture after
+delete/rename — reviewer finding, fixed). Review fixes also applied:
+delete-arm reset leaving Detail, dead `No clips` entries removed from all
+nine i18n tables, de/pl copy corrections, Home test uses a temp dir.
+Gates: **276 passed / 0 failed / 5 ignored**, clippy `-D warnings` clean.
+GUI evidence in `bench/shell/` (`home/library/record/detail/editor.png`,
+captured from a temp portable copy with `hide_from_capture=false`; the real
+config was not touched). `prototype\redal.exe` refreshed (SHA-256
+`8536E755EFB65C22FBA177CE7020E096F81C79F3432A032DF285E6BF470C8069`).
+Exit-code note: PowerShell shows exit 1 on cargo stderr streams; the
+`Finished`/`test result: ok` lines are the pass evidence. Design doc:
+`docs/superpowers/specs/2026-12-14-medal-shell-design.md` (status appended).
+
+Research pack in `replica/`: `medal-breakdown.md` (26 screens, 17 flows,
+21 entities, feature matrix vs Redal), `medal-library-1to1.md` (measured
+layout spec, 15-row delta list, 7 build slices, 18-shot acceptance list),
+`medal-qol-research.md` (user complaints ranked; audio-volume workflow is
+Medal's top editor pain), `medal-ui-references.md` (53 web pictures + 13
+replication attempts — two Rust/egui Medal-like attempts exist: Lapse
+(GPL-3.0) and Replay Manager; lessons only, no code reuse),
+`medal-ui-captures.md` + `medal-native-captures.md` with `bench/medal-native/`
+(11 PNGs: library, hover, context menu, detail, editor + Text/Transitions/
+Record/Audio/Subtitles/VFX panels — parent drove the installed Medal app
+view-only because the research agent had no GUI tools; Medal minimized back
+to tray, nothing changed in it). **Editor scope locked by user 2026-12-14:
+cut video to parts, remove excess, add audio — that's it.** No
+Text/VFX/Subtitles/Transitions panels will be built; playback remains a
+non-goal.
+
+unslop-anything (MIT, github.com/erkamyaman/unslop-anything) installed at
+`.opencode/skills/unslop-anything/`; chart at `.unslop-anything/chart.md`
+(monochrome style, egui desktop scope). First review visit (code-only; its
+detector scans 0 Rust files so detector = Not checked, performance Not
+profiled): **15/24 Admitted** — `.unslop-anything/visits/2026-12-14-1046-home-library.md`.
+One Critical open: `nav_row` is click-only, keyboard-unreachable.
+
+Next: 1-to-1 library slices in `medal-library-1to1.md` order (chrome
+rail+panel → panoramic cards → day groups/header → detail overlay → editor
+proportions), keyboard-focusable nav rows, sample PNGs before the card slice
+(2.4:1 crop ±0.15 unverified). Verification-only remainder unchanged (live
+Valorant, Riot lockfile, DXGI exclusive fullscreen, physical webcam, tray
+clicks, elevated hotkey, generator-bound A/V offset).
