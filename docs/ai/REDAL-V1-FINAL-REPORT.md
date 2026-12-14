@@ -1,7 +1,7 @@
 # Redal v1 — final report (2026-12-14)
 
 Engine: ObsLite clone `C:\RustyMedal\ObsLite`, branch `redal-prototype`, HEAD `b5ec98d`.
-Deliverable: `prototype\redal.exe` SHA-256 `4B53111F9E90143B3BCD37AC96A5A1C8519CE1F36A7D2BE81E09431D1AB082CE` (clone HEAD `781b263`).
+Deliverable: `prototype\redal.exe` SHA-256 `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7` (clone HEAD `b5310fe`).
 Workspace crate `crates/redal-clips` (library scan, MF first-frame thumbnails, lossless trim,
 ≤10 MB re-encode export) committed in this repo at `6c23a37`.
 
@@ -59,6 +59,15 @@ commit `b0f863d`.
 - Deliverable exe refreshed to clone HEAD `781b263`:
   SHA-256 `4B53111F9E90143B3BCD37AC96A5A1C8519CE1F36A7D2BE81E09431D1AB082CE`.
 
+- **Medal-style UI reskin, approach B (theme + Library grid), user-approved 2026-12-14:** clone
+  `b5310fe`. Theme: measured near-black ramp (`#161617` page, `#1F1F20` panels), amber `#F2A93B`
+  accent with AA dark `on-accent` text, 6 px radii. Library: 760 px modal, 3-column card grid
+  (16:9 thumbnail, duration badge, name, size), background thumbnail decode on one MF thread with
+  per-thread COM init, cache pruned on rescan, detail row kept below. GUI evidence in
+  `bench/reskin/`. Gates: 269 tests / 0 failed / 5 ignored, clippy `-D warnings` clean.
+  Deliverable refreshed: SHA-256
+  `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7`.
+
 ## Not verified (needs the real thing)
 
 - Live Valorant killfeed detection accuracy (tested against the synthetic substitute only).
@@ -66,8 +75,9 @@ commit `b0f863d`.
   shape differs; off by default).
 - True exclusive-fullscreen (DXGI flip-model) capture; webcam seeding on a physical camera
   (substitute-tested above).
-- Medal-style UI rebuild: the shipped UI is ObsLite's, themed by the Redal patches; the
-  replica design tokens (`replica-obslite/`) were used for reference, not a full reskin.
+- The reskin's live click-through was verified headlessly (egui input tests), because synthetic
+  mouse input stopped reaching windows in this session; the full Medal shell (approach C:
+  sidebar/pages, clip detail, editor) was explicitly out of scope.
 
 ## Substitutions used instead of Valorant
 

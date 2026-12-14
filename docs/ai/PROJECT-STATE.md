@@ -5,9 +5,9 @@ end — not after every edit. Exact paths, commands, versions, and error text on
 
 ## Current objective
 
-**Overnight autonomous run (2026-12-14, user asleep — see AGENTS.md overnight rule; never ask,
-decide + log + continue; `shutdown /s /t 45` when the goal is met). Active goal: a working,
-stable prototype.** Direction changed by user decision: adopt the ObsLite engine (MIT, pinned
+**Collaborative mode (user present, 2026-12-14; the overnight autonomous rule and its shutdown
+were removed at the user's request). Active goal: a working, stable prototype with the
+Medal-style UI reskin.** Direction changed by user decision: adopt the ObsLite engine (MIT, pinned
 `93d96d8` in `ObsLite/`) as Redal's base instead of the probe recorder; development plan v4 at
 `C:\Users\Me\.opencode\plan\redal-development-plan.md`; replica decode (recon/architect/design/
 brand/entrepreneur) in `replica-obslite/`. Pre-adoption snapshot committed + tagged
@@ -63,8 +63,8 @@ zero-copy, and muxide writes the clip. Evidence:
 - Model routing (set 2026-12-14): primary `opencode/muse-ember-1.1-free`; researcher Ember#high;
   rust-systems/windows-media/performance Flint 1.1; reviewer DeepSeek V4.1 Flash#high
   (`opencode.json` + `.opencode/agents/*.md` `model:` lines).
-- Overnight rule: never ask the user anything; decide, log, continue; shutdown when goal met
-  (AGENTS.md). `opencode.json` denies the `question` action.
+- Collaborative mode (2026-12-14): ask when blocked or when the decision is the user's; never
+  shut down or restart unless the user asks in the current session (AGENTS.md).
 
 ## Architecture decisions
 
@@ -382,4 +382,23 @@ stdev 63.5, keyframe-first, decode 0); controlled-scene A/B (`bench/ab-controlle
 sandwich repeats) shows defaults ~6 % core and fps30 saving only ~0.4 % — defaults kept.
 `prototype\redal.exe` refreshed to `781b263` (SHA-256 `4B53111F…AB082CE`). Evidence addendum
 in `docs/ai/REDAL-V1-FINAL-REPORT.md`. Remaining honestly-unverified: live Valorant, Riot
-lockfile runtime, true DXGI exclusive fullscreen, physical webcam, Medal-style UI reskin.
+lockfile runtime, true DXGI exclusive fullscreen, physical webcam. Medal-style UI: reskin B
+(theme + library grid) done — see below; the full Medal shell (approach C) remains out of scope.
+
+## Medal UI reskin (2026-12-14, approach B, user-approved)
+
+Phase 1 (theme) and phase 2 (Library grid) implemented in clone `b5310fe` on `redal-prototype`:
+near-black warm-neutral ramp measured from Medal (`#161617` page, `#1F1F20` panels), amber
+`#F2A93B` accent with dark `on-accent` text (AA), 6 px widget radii; Library modal widened to
+760 px with a 3-column card grid (16:9 thumbnail, duration badge, name, size), thumbnails
+decoded on one background MF thread (per-thread COM init) and cached, pruned on rescan;
+selection keeps the detail row below. Dev hook `REDAL_OPEN_LIBRARY=1` opens the Library at
+launch for screenshots/manual checks (same spirit as `REDAL_AUTOCLIP_LOG`).
+Gates: 269 tests pass, clippy `-D warnings` clean. GUI evidence in `bench/reskin/`:
+`main-theme.png` (near-black/amber theme, dark on-amber text), `library-grid.png`
+(grid with real clips, duration badges, names, sizes). Card click and
+texture upload are covered by headless egui tests (`a_click_on_a_library_card_is_reported`,
+`a_decoded_thumb_becomes_a_card_texture`); live GUI clicks could not be injected in this session
+(synthetic input stopped reaching windows mid-session), so click-through was verified headlessly.
+`prototype\redal.exe` refreshed (SHA-256 `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7`).
+Design doc: `docs/superpowers/specs/2026-12-14-medal-reskin-design.md`.
