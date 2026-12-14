@@ -385,20 +385,27 @@ in `docs/ai/REDAL-V1-FINAL-REPORT.md`. Remaining honestly-unverified: live Valor
 lockfile runtime, true DXGI exclusive fullscreen, physical webcam. Medal-style UI: reskin B
 (theme + library grid) done — see below; the full Medal shell (approach C) remains out of scope.
 
-## Medal UI reskin (2026-12-14, approach B, user-approved)
+## Medal UI reskin (2026-12-14, approach B, user-approved; pass 2 same day)
 
-Phase 1 (theme) and phase 2 (Library grid) implemented in clone `b5310fe` on `redal-prototype`:
-near-black warm-neutral ramp measured from Medal (`#161617` page, `#1F1F20` panels), amber
-`#F2A93B` accent with dark `on-accent` text (AA), 6 px widget radii; Library modal widened to
-760 px with a 3-column card grid (16:9 thumbnail, duration badge, name, size), thumbnails
-decoded on one background MF thread (per-thread COM init) and cached, pruned on rescan;
-selection keeps the detail row below. Dev hook `REDAL_OPEN_LIBRARY=1` opens the Library at
-launch for screenshots/manual checks (same spirit as `REDAL_AUTOCLIP_LOG`).
-Gates: 269 tests pass, clippy `-D warnings` clean. GUI evidence in `bench/reskin/`:
-`main-theme.png` (near-black/amber theme, dark on-amber text), `library-grid.png`
-(grid with real clips, duration badges, names, sizes). Card click and
-texture upload are covered by headless egui tests (`a_click_on_a_library_card_is_reported`,
-`a_decoded_thumb_becomes_a_card_texture`); live GUI clicks could not be injected in this session
-(synthetic input stopped reaching windows mid-session), so click-through was verified headlessly.
-`prototype\redal.exe` refreshed (SHA-256 `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7`).
+Pass 1 (clone `b5310fe`): near-black Medal ramp, Library card grid with background
+thumbnail decode. Pass 2 (clone `c2a8443`, user decision): **fully black-and-white
+chrome, no amber** — white `#F2F2F2` primary fills with near-black `#161617` text,
+Medal's `#313131` selected-row grey, `#E6E6E6` links/outlines; semantic red/yellow/
+green remain only where they carry status (record, errors, audio meter). Medaller
+padding/softness: 16 px page margins, 12 px gaps, 14 px card padding, 8 px widget
+radii, 12 px modals, 10–14 px cards. **The screen mirror is gone from the main
+window** (it is a clipper, not a recorder): a replay-buffer card (state, Save/Start,
+Library, hotkey hint) is the home view; "Preview" in the menu bar shows the capture
+again, region picking forces it, and the auto-clip detector still gets 1080p-reference
+frames while no preview is drawn. Library modal keeps the 3-column grid (rounded
+thumbnails, duration badge, name, size; background MF thread with per-thread COM init),
+pruned on rescan, detail row below.
+Gates: 270 tests pass, clippy `-D warnings` clean. GUI evidence in `bench/reskin/`:
+`main.png` (monochrome home, no capture mirror), `library.png` (rounded card grid).
+Home, card click and texture upload are covered by headless egui tests
+(`the_main_window_opens_without_the_capture_preview`,
+`a_click_on_a_library_card_is_reported`, `a_decoded_thumb_becomes_a_card_texture`);
+live GUI clicks could not be injected in this session (synthetic input stopped
+reaching windows mid-session), so click-through was verified headlessly.
+`prototype\redal.exe` refreshed (SHA-256 `8ECF094F3E51B3F5C44D8511311EE85E66B1E85C09AAE0B81EF88AAE639390B9`).
 Design doc: `docs/superpowers/specs/2026-12-14-medal-reskin-design.md`.

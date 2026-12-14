@@ -1,7 +1,7 @@
 # Redal v1 — final report (2026-12-14)
 
-Engine: ObsLite clone `C:\RustyMedal\ObsLite`, branch `redal-prototype`, HEAD `b5ec98d`.
-Deliverable: `prototype\redal.exe` SHA-256 `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7` (clone HEAD `b5310fe`).
+Engine: ObsLite clone `C:\RustyMedal\ObsLite`, branch `redal-prototype`, HEAD `c2a8443`.
+Deliverable: `prototype\redal.exe` SHA-256 `8ECF094F3E51B3F5C44D8511311EE85E66B1E85C09AAE0B81EF88AAE639390B9` (clone HEAD `c2a8443`).
 Workspace crate `crates/redal-clips` (library scan, MF first-frame thumbnails, lossless trim,
 ≤10 MB re-encode export) committed in this repo at `6c23a37`.
 
@@ -59,14 +59,17 @@ commit `b0f863d`.
 - Deliverable exe refreshed to clone HEAD `781b263`:
   SHA-256 `4B53111F9E90143B3BCD37AC96A5A1C8519CE1F36A7D2BE81E09431D1AB082CE`.
 
-- **Medal-style UI reskin, approach B (theme + Library grid), user-approved 2026-12-14:** clone
-  `b5310fe`. Theme: measured near-black ramp (`#161617` page, `#1F1F20` panels), amber `#F2A93B`
-  accent with AA dark `on-accent` text, 6 px radii. Library: 760 px modal, 3-column card grid
-  (16:9 thumbnail, duration badge, name, size), background thumbnail decode on one MF thread with
-  per-thread COM init, cache pruned on rescan, detail row kept below. GUI evidence in
-  `bench/reskin/`. Gates: 269 tests / 0 failed / 5 ignored, clippy `-D warnings` clean.
-  Deliverable refreshed: SHA-256
-  `64FACA776D8902EB2CF82584DEFEAAE008616E7E56C216A6F8D9C93A44ACACD7`.
+- **Medal-style UI reskin, approach B (theme + Library grid), user-approved 2026-12-14; pass 2
+  same day:** clone `c2a8443`. Theme: measured near-black ramp (`#161617` page, `#1F1F20` cards),
+  **fully black-and-white chrome** — white `#F2F2F2` primary fills with `#161617` text, `#313131`
+  selected rows, 8 px widget radii, Medal padding (16 px page, 12 px gaps, 14 px cards).
+  **No capture mirror in the main window:** a replay-buffer card (Save/Start, Library, hotkey)
+  is the home view; "Preview" in the menu bar restores the capture, and the auto-clip detector
+  keeps 1080p-reference frames while hidden. Library: 760 px modal, 3-column grid of rounded
+  thumbnails (duration badge, name, size), background decode on one MF thread with per-thread
+  COM init, cache pruned on rescan, detail row below. GUI evidence in `bench/reskin/`.
+  Gates: 270 tests / 0 failed / 5 ignored, clippy `-D warnings` clean. Deliverable refreshed:
+  SHA-256 `8ECF094F3E51B3F5C44D8511311EE85E66B1E85C09AAE0B81EF88AAE639390B9`.
 
 ## Not verified (needs the real thing)
 
