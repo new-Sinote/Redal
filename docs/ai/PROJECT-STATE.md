@@ -372,4 +372,14 @@ SHA-256 `4113E777…4409B5`. Soak: no leak (WS plateau ~278 MB, handles flat), s
 12.5 % of one core at 1440p60 busy desktop. Crash-repair PASS, per-app audio PASS
 (−24.1 dB ffplay tone, system audio off). Perf A/B (`bench/ab-perf.ps1`) was
 desktop-noise-dominated — defaults unchanged. Workspace gates all green
-(fmt/clippy/nextest 33/33/deny/machete). Next action: restart, then shut down (final).
+(fmt/clippy/nextest 33/33/deny/machete). Restart+shutdown completed and verified in the
+event log (boot 06:52:12 → shutdown 06:52:19); 07:29 boot was manual power-on.
+
+**Post-restart verification round complete (2026-12-14):** webcam frame-1 seeding PASS via
+synthetic magenta selftest seed (clone `781b263`, frame-1 == frame-180 magenta count);
+fullscreen capture PASS via ffplay testsrc2 borderless-fullscreen substitute (luma 125.1,
+stdev 63.5, keyframe-first, decode 0); controlled-scene A/B (`bench/ab-controlled.ps1`,
+sandwich repeats) shows defaults ~6 % core and fps30 saving only ~0.4 % — defaults kept.
+`prototype\redal.exe` refreshed to `781b263` (SHA-256 `4B53111F…AB082CE`). Evidence addendum
+in `docs/ai/REDAL-V1-FINAL-REPORT.md`. Remaining honestly-unverified: live Valorant, Riot
+lockfile runtime, true DXGI exclusive fullscreen, physical webcam, Medal-style UI reskin.

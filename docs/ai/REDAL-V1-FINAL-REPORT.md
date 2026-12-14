@@ -1,7 +1,7 @@
 # Redal v1 — final report (2026-12-14)
 
 Engine: ObsLite clone `C:\RustyMedal\ObsLite`, branch `redal-prototype`, HEAD `b5ec98d`.
-Deliverable: `prototype\redal.exe` SHA-256 `4113E7771AC0651CACD6C63207971E7E369EAD06258C573AEF7AD4A6AC4409B5`.
+Deliverable: `prototype\redal.exe` SHA-256 `4B53111F9E90143B3BCD37AC96A5A1C8519CE1F36A7D2BE81E09431D1AB082CE` (clone HEAD `781b263`).
 Workspace crate `crates/redal-clips` (library scan, MF first-frame thumbnails, lossless trim,
 ≤10 MB re-encode export) committed in this repo at `6c23a37`.
 
@@ -39,13 +39,35 @@ window-sized preview downscale averaged the yellow borders away (fixed: preview 
 `g>=r-15` predicate by one unit (detector widened to `r-25`, regression test added). Clone
 commit `b0f863d`.
 
+## Addendum (2026-12-14, post-restart verification round)
+
+- **Restart/shutdown sequence verified via event log:** boot 06:52:12 → EventLog stopped
+  06:52:19 (post-restart task fired, self-deleted, shut the PC down). Next boot 07:29 was a
+  manual power-on.
+- **Webcam frame-1 seeding PASS (substitute):** no camera hardware on this rig, so the
+  dev selftest now passes a synthetic magenta seed frame (`781b263`). `--selftest 6 …
+  webcam`: frame 1 contains 20,520 magenta px (640×360 scale), identical to frame 180 —
+  the overlay is present from the first recorded frame (upstream #303 fix works).
+- **Fullscreen capture PASS (substitute):** ffplay testsrc2 fullscreen (borderless) on the
+  primary display; replay save while fullscreen covered Redal: 15.07 s, keyframe-first,
+  decode exit 0, frame mean luma 125.1, stdev 63.5 (real moving content, not black).
+  True DXGI exclusive-fullscreen (flip-model) remains untested — no exclusive-mode app here.
+- **Controlled perf A/B (`bench/ab-controlled.ps1`, fixed testsrc2 fullscreen scene):**
+  defaults (native 1440p60, clip on) 5.9–7.4 % of one core across repeats; fps30 saves only
+  ~0.4 % (sandwich A2/B2/A3: 5.90 / 5.59 / 6.11 %); earlier inversions were post-boot
+  background load. **No default changed** — no variant showed a reliable, material gain.
+- Deliverable exe refreshed to clone HEAD `781b263`:
+  SHA-256 `4B53111F9E90143B3BCD37AC96A5A1C8519CE1F36A7D2BE81E09431D1AB082CE`.
+
 ## Not verified (needs the real thing)
 
 - Live Valorant killfeed detection accuracy (tested against the synthetic substitute only).
 - Riot Client lockfile lane against a running client (schema probe will disable it if the
   shape differs; off by default).
-- Exclusive-fullscreen capture path, webcam frame-1 seeding on hardware cameras.
-- Sustained perf under a controlled moving scene (A/B above was desktop-noise-bound).
+- True exclusive-fullscreen (DXGI flip-model) capture; webcam seeding on a physical camera
+  (substitute-tested above).
+- Medal-style UI rebuild: the shipped UI is ObsLite's, themed by the Redal patches; the
+  replica design tokens (`replica-obslite/`) were used for reference, not a full reskin.
 
 ## Substitutions used instead of Valorant
 
