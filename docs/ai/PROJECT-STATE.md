@@ -465,3 +465,25 @@ proportions), keyboard-focusable nav rows, sample PNGs before the card slice
 (2.4:1 crop ±0.15 unverified). Verification-only remainder unchanged (live
 Valorant, Riot lockfile, DXGI exclusive fullscreen, physical webcam, tray
 clicks, elevated hotkey, generator-bound A/V offset).
+
+## GUI tooling installed (2026-12-14)
+
+Project `opencode.json` MCP servers (all verified live this session):
+- `windows` — CursorTouch/Windows-MCP (MIT) via `uvx windows-mcp serve`,
+  telemetry off, startup timeout 120 s. Verified: `DisplayInventory`
+  returns the 2560×1440 primary display. Exposes PowerShell/FileSystem/
+  Registry/Process tools — treat with shell-level care.
+- `axuse` — ctoldigital/axuse (PolyForm Noncommercial 1.0; local personal
+  use only, never shipped), clone at `%LOCALAPPDATA%\axuse`, zero-dep Node.
+  Verified: `ax_desktop_windows` lists live windows. AX-tree-first,
+  background-by-default — the subagent-friendly desktop driver.
+- `playwright` — microsoft/playwright-mcp via `npx @playwright/mcp@latest`;
+  Chrome installed with `npx playwright install chrome`. Verified:
+  example.com navigate + snapshot.
+Skills in `.opencode/skills/`: `usecomputer` (remorses/usecomputer; CLI
+`npm i -g usecomputer` v0.1.11 MIT, Zig backend — screenshot smoke OK) and
+`axuse` (upstream SKILL.md + frontmatter added). Rationale: the Medal
+captures agent had no GUI tools; sessions with execute access now have
+desktop + browser control. Skipped: MCPControl (archived), Windows-MCP.Net /
+nuphus / winremote-mcp (duplicates of Windows-MCP), awesome-opencode and
+wshobson/agents bundles (lists/huge multi-harness sets — config bloat).

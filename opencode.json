@@ -40,6 +40,22 @@
         "type": "local",
         "command": ["C:\\Users\\Me\\AppData\\Local\\Microsoft\\WinGet\\Links\\uvx.exe", "mcp-for-blender"],
         "disabled": true
+      },
+      "windows": {
+        "type": "local",
+        "command": ["C:\\Users\\Me\\AppData\\Local\\Microsoft\\WinGet\\Links\\uvx.exe", "windows-mcp", "serve"],
+        "environment": { "ANONYMIZED_TELEMETRY": "false" },
+        "timeout": { "startup": 120000 }
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp@latest"],
+        "timeout": { "startup": 180000 }
+      },
+      "axuse": {
+        "type": "local",
+        "command": ["node", "C:\\Users\\Me\\AppData\\Local\\axuse\\src\\cli.js", "mcp"],
+        "timeout": { "startup": 60000 }
       }
     }
   },
