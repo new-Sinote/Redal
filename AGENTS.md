@@ -2,32 +2,21 @@
 
 Windows-first, native Rust game clipper (Medal-style). Read this before changing code.
 
-**Operating mode: autonomous.** Do not ask for permission for routine decisions. Choose the
-recommended option, state the assumption, and continue. The only actions that need an explicit
-instruction are irreversible or externally visible ones: deleting data, force-pushing, publishing,
-changing providers, or uploading private source.
+**Operating mode: collaborative (user present).** Make routine decisions inline and state the
+assumption; ask the user when a decision is theirs, when blocked, or before irreversible or
+externally visible actions (deleting data, force-pushing, publishing, changing providers,
+uploading private source). Never shut down or restart the machine unless the user explicitly
+asks for it in the current session. (The 2026-12-14 autonomous/overnight mode and its shutdown
+rule were removed at the user's request on 2026-12-14.)
 
-**Overnight / unattended rule (2026-12-14, user asleep, do not violate):** never ask the user
-anything — no `question` tool, no confirmation prompts, no blocking on input. Every decision the
-work needs is made autonomously: pick the recommended option, record it in `docs/ai/PROJECT-STATE.md`
-or the phase report, and continue. If a step fails, try the next-best approach; never stop to ask.
-Work the active goal until it is met, then run `shutdown /s /t 45` as the final action. Never end a
-turn early just because a sub-step finished. **Shutdown is the LAST action of the finished run
-only: never shut down (or restart) on partial completion** — everything in the persistent goal
-below must be implemented and verified first; the app must be in its final, tested state when
-the machine goes down (user emphasis 2026-12-14: "shut down after u finish EVERYTHING, the app
-should be perfect when u shutdown").
-
-**Persistent goal (user-set 2026-12-14; survives compaction, restarts, and usage exhaustion):**
-finish Redal — implement all v1 features (replay-first recorder on the ObsLite engine, library /
-lossless trim / ≤10 MB export in the app UI, yellow-border Valorant auto-clip with the lockfile
-API lane experimental and off by default, tray/hotkeys/settings), test properly without Valorant
-using suitable substitutes (synthetic killfeed window, substitute audio apps, synthetic moving
-scene), maximize performance by measurement without sacrificing features, full gates green,
-`prototype/redal.exe` updated, report written; then restart and shut down the PC. On any resume:
-read `docs/ai/PROJECT-STATE.md`, continue from its next action, and do not redefine or shrink
-this goal. Medal may be opened on this machine for UI/reference screenshots when needed
-(reference only, never shipped assets).
+**Project goal:** finish Redal — implement all v1 features (replay-first recorder on the ObsLite
+engine, library / lossless trim / ≤10 MB export in the app UI, yellow-border Valorant auto-clip
+with the lockfile API lane experimental and off by default, tray/hotkeys/settings), test properly
+without Valorant using suitable substitutes (synthetic killfeed window, substitute audio apps,
+synthetic moving scene), maximize performance by measurement without sacrificing features, full
+gates green, `prototype/redal.exe` updated, report written. On any resume: read
+`docs/ai/PROJECT-STATE.md` and continue from its next action. Medal may be opened on this machine
+for UI/reference screenshots when needed (reference only, never shipped assets).
 
 **Agent-failure recovery (user-set 2026-12-14):** specialists carry the implementation work
 (each has its own pinned model). If a subagent fails, times out, returns nothing, or usage runs
