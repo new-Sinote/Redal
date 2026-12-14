@@ -500,3 +500,33 @@ baseline: cites measured spec, locks, GUI verification loop). Official
 Figma MCP (`https://mcp.figma.com/mcp`) added to project `opencode.json`
 **disabled** — enable by removing `disabled` + `/mcps` OAuth sign-in.
 No application code changed by this install.
+
+## UI wave 2 implemented (2026-12-14; parent-integrated after specialist quota failure)
+
+Four slices landed in the clone: **Library** (measured grid: 15px gap, min
+300px cards, `card_h = w/2.4 + 85`, hidden scrollbar; unified GREY7 cards
+r8 with panoramic 2.4:1 center-cropped thumbs, dark `m:ss` badges, meta with
+date, hairline + footer [Show in folder / ⋯ menu]; header without title,
+underline search; split empty/no-results states + 3 i18n strings ×9 tables).
+**Chrome** (48px rail with painted H/L/R/S round buttons over real focusable
+Buttons + 240px panel; nav rows repainted left-aligned over invisible
+focusable Buttons, h30 r6, Library count — the keyboard Critical from the
+unslop review is fixed). **Detail** (`Page::Detail` removed; Modal overlay:
+picture left, 340px inspector right with rename/meta/Open in Editor/Show in
+folder/two-step Delete, Esc/backdrop/× close, editor Back reopens it).
+**Editor** (full-width player capped at 520px height, ruler labels (every
+2s + ends) over second ticks, duration at trim-row right). Process note:
+four specialist agents were launched in parallel, hit the free usage limit
+(multiple restarts failed), and two later landed concurrent variants of the
+same regions — parent froze all writers, repaired clobbered chunks
+(`CardOutcome`→`ClipCardAction` enum merge, nav label alignment, glyph and
+clippy fixes), and re-ran gates on the frozen merged file. Gates: clippy
+`-D warnings` clean, **278 passed / 0 failed / 5 ignored**, release built.
+`prototype\redal.exe` refreshed (SHA-256
+`24A21211D6A9AA442BFC30E16D2AFFB7588CC6002F5A870908A345DEB5CDF03E`).
+Screenshots refreshed in `bench/shell/` (all five pages, verified on screen).
+Remaining vs the 1-to-1 spec (`replica/medal-library-1to1.md`): rail glyphs
+are letters not icons; panel 240px vs measured ~282; no day-group headers,
+filters, sort, or PC-storage bar; detail prev/next chevrons and pinned
+footer not done; editor transport/filmstrip/playback intentionally not
+built (scope lock: trim + audio). These are next slices, not regressions.
