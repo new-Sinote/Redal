@@ -487,3 +487,16 @@ captures agent had no GUI tools; sessions with execute access now have
 desktop + browser control. Skipped: MCPControl (archived), Windows-MCP.Net /
 nuphus / winremote-mcp (duplicates of Windows-MCP), awesome-opencode and
 wshobson/agents bundles (lists/huge multi-harness sets — config bloat).
+
+Design skillset installed 2026-12-14 (details + rejected list in
+`UI_UX_TOOLKIT.md`): `ui-ux-pro-max` (nextlevelbuilder, MIT — searchable
+styles/palettes/fonts/UX data), `designing-user-experience` (osmontero —
+flows/states/wording), `frontend-ui-engineering` +
+`accessibility-engineering` (addyosmani, MIT), `egui` + `egui-ui-design`
+(gregorycarnegie/egui-agent-skills, MIT/BSD — the only egui-native pair;
+egui skill is 0.36-based with a Cargo.lock version-check step, project is
+0.38). `redal-ui` skill committed here too (GREEN-tested vs no-skill
+baseline: cites measured spec, locks, GUI verification loop). Official
+Figma MCP (`https://mcp.figma.com/mcp`) added to project `opencode.json`
+**disabled** — enable by removing `disabled` + `/mcps` OAuth sign-in.
+No application code changed by this install.

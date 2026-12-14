@@ -56,6 +56,11 @@
         "type": "local",
         "command": ["node", "C:\\Users\\Me\\AppData\\Local\\axuse\\src\\cli.js", "mcp"],
         "timeout": { "startup": 60000 }
+      },
+      "figma": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp",
+        "disabled": true
       }
     }
   },
