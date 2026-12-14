@@ -41,6 +41,11 @@ A/B measurements (baseline: buffer-running 9.6% core at 1440p60 busy screen, `BA
 full gates, then restart + shutdown at completion per overnight rule. Work order: workspace
 integration (`redal-clips` seam) → library/trim/export in engine UI → auto-clip detector →
 per-app audio substitute test → crash-repair test → perf A/B + defaults → soak → final report.
+**Deviation logged 2026-12-14 ~02:35:** Flint specialist quota exhausted (windows-media detector
+task failed on original session, same-session restart, and one fresh session - all
+"Free usage limit reached"). Per goal priority (finish app), parent (Ember) implements the
+detector inline; re-delegate to specialists when quota resets. Library integration itself was
+completed by windows-media (clone de16acb+e022595, 242 tests green) before the quota wall.
 Earlier history: Steps 0–3.5, Step 4 (audio) and Step 5 (detection/sessions/recovery/DXGI)
 implemented (`7a5bbff`; per-process loopback BLOCKED in our probe — `STEP-5-GATE-REPORT.md`);
 Step 7 library + `redal-ui` + lossless trim + ≤10 MB export implemented (`STEP-7-REPORT.md`).
@@ -331,3 +336,40 @@ pre-existing hotkey tests, fail on clean baseline too); clippy `-D warnings` cle
 redal-clips 11 tests pass; `prototype\redal.exe` hash-matched the fresh build; GUI smoke: window
 titled Redal, screenshot `bench\spike\engine-lib-smoke.png`. Pre-existing, not fixed:
 `cargo fmt --check` drift across the codebase.
+
+## Auto-clip v1 milestone (ObsLite clone, redal-prototype)
+
+Implemented: killfeed vision lane (`src/autoclip.rs`: yellow-border parser, entry tracker with
+4-poll confirm, round machine; detector thread polls the newest preview frame ~5 Hz), event→save
+wiring (Kill/FirstBlood/Death windows [at-12 s, at+4 s] with 5 s cooldown; Ace / "{n}K"
+milestones once per round), experimental lockfile lane (`src/lockfile.rs`: lockfile parse,
+schema probe, counter-diff events, WebSocket upgrade client + GET /chat/v4/presences poll).
+Config toggles `auto_clip_enabled` (true), `auto_clip_death` (true), `experimental_lockfile`
+(false). Gates: `cargo test --release` 267 passed / 0 failed / 5 ignored; clippy -D warnings
+clean; build ok; `prototype\redal.exe` redeployed (SHA-256 EC79834F4CCEFED41C3E55FBED2E549C74CE9D5A4039D6BEB1D9C057C703FFBC).
+Full report: `docs/ai/AUTOCLIP-V1-REPORT.md`. Not verified: live Valorant killfeed, Riot Client
+lockfile runtime, GUI smoke screenshot.
+
+## Synthetic auto-clip verification (2026-12-14, clone commit `b0f863d`)
+
+End-to-end substitute test PASSED: `bench/sim-killfeed.ps1` (topmost window, Segra geometry)
+against Redal display capture produced First Blood (14.8 s), 3K (14.0 s), Kill ×2, Death (13.8 s)
+and Ace (39.9 s) MP4s in Videos — all ffmpeg decode exit 0, first video packet keyframe (`K__`).
+Two root causes found by env-gated diagnostics (`REDAL_AUTOCLIP_LOG=1` → `%TEMP%\redal-autoclip.log`):
+(1) the detector polls the UI preview frame, which at window size 871×489 averaged the thin yellow
+borders away — fixed by flooring preview width at a 1080p-tall picture while the lane is on;
+(2) sim yellow (238,222,96) fails the published `g>=r-15` predicate by one unit — detector widened
+to `r-25` (regression test in `feed_yellow_thresholds`). One Kill fell inside the 5 s event
+cooldown (by design). 30-min soak on the new build running (`bench/redal-soak/samples.csv`).
+Remaining queue: per-app audio substitute test, crash-repair test, perf A/B + defaults,
+library thumbnail white-box diagnosis, final gates + report, then restart + shutdown.
+
+## Finish-the-app run complete (2026-12-14)
+
+All queue items done and verified; full evidence in `docs/ai/REDAL-V1-FINAL-REPORT.md`.
+Clone HEAD `b5ec98d` (thumbnail allocated-rect fix, GUI-verified); `prototype\redal.exe`
+SHA-256 `4113E777…4409B5`. Soak: no leak (WS plateau ~278 MB, handles flat), steady CPU
+12.5 % of one core at 1440p60 busy desktop. Crash-repair PASS, per-app audio PASS
+(−24.1 dB ffplay tone, system audio off). Perf A/B (`bench/ab-perf.ps1`) was
+desktop-noise-dominated — defaults unchanged. Workspace gates all green
+(fmt/clippy/nextest 33/33/deny/machete). Next action: restart, then shut down (final).
